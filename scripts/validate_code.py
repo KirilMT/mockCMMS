@@ -35,6 +35,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).parent))
 import doc_dates  # noqa: E402
 from cleanup import clean_default  # noqa: E402
+from format_code import resolve_djlint_command  # noqa: E402
 
 # Fix Windows console encoding for emoji output from tools like black
 if sys.stdout.encoding != "utf-8":
@@ -837,10 +838,11 @@ def validate_python_backend(
 
     # 8. Template Linting (djlint)
     print_section("Step 8/11: Template Linting (djlint)")
+    djlint_cmd = resolve_djlint_command(Path(".").resolve())
     if files:
         if template_targets:
             success, _ = run_command(
-                [sys.executable, "-m", "djlint", "--check"] + template_targets,
+                djlint_cmd + ["--check"] + template_targets,
                 "Jinja2 template linting",
             )
         else:
@@ -856,7 +858,7 @@ def validate_python_backend(
         for app_tpl in sorted(Path(".").glob("apps/*/src/templates")):
             template_paths.append(str(app_tpl))
         success, _ = run_command(
-            [sys.executable, "-m", "djlint", "--check"] + template_paths,
+            djlint_cmd + ["--check"] + template_paths,
             "Jinja2 template linting",
         )
 

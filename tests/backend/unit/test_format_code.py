@@ -638,15 +638,48 @@ class TestFormatMethodsCoverage:
         assert result is True
 
     def test_format_templates_reaches_tool_step(self, monkeypatch):
-        """format_templates() calls _run_tool_step when template dirs exist."""
+        """format_templates() invokes djlint via _exec when template dirs exist."""
         formatter = format_code.CodeFormatter()
         monkeypatch.setattr(
             formatter, "_get_targets", lambda exts, defaults: ["src/templates"]
         )
-        monkeypatch.setattr(formatter, "_run_tool_step", lambda *a, **kw: True)
+        monkeypatch.setattr(
+            formatter, "_exec", lambda cmd, suppress_output=False: (True, None)
+        )
         with CaptureStdout():
             result = formatter.format_templates()
         assert result is True
+
+
+class TestResolveDjlintCommand:
+    """Tests for resolve_djlint_command helper."""
+
+    def test_prefers_venv_executable(self, tmp_path):
+        """Use .venv Scripts/bin djlint when present."""
+        scripts = tmp_path / ".venv" / ("Scripts" if sys.platform == "win32" else "bin")
+        scripts.mkdir(parents=True)
+        exe_name = "djlint.exe" if sys.platform == "win32" else "djlint"
+        exe = scripts / exe_name
+        exe.write_text("", encoding="utf-8")
+        assert format_code.resolve_djlint_command(tmp_path) == [str(exe)]
+
+    def test_uses_path_shim_when_venv_missing(self, tmp_path, monkeypatch):
+        """Fall back to djlint on PATH when venv shim is absent."""
+
+        def _which(name: str) -> str | None:
+            return "/opt/bin/djlint" if name == "djlint" else None
+
+        monkeypatch.setattr(format_code.shutil, "which", _which)
+        assert format_code.resolve_djlint_command(tmp_path) == ["/opt/bin/djlint"]
+
+    def test_falls_back_to_python_m_when_no_shim(self, tmp_path, monkeypatch):
+        """Last resort: python -m djlint."""
+        monkeypatch.setattr(format_code.shutil, "which", lambda _name: None)
+        assert format_code.resolve_djlint_command(tmp_path) == [
+            sys.executable,
+            "-m",
+            "djlint",
+        ]
 
 
 class TestFilterGlobTargets:

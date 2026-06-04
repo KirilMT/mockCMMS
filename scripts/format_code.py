@@ -25,6 +25,7 @@ Usage:
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +50,23 @@ CYAN = "\033[96m"
 RESET = "\033[0m"
 BOLD = "\033[1m"
 MAGENTA = "\033[95m"
+
+
+def resolve_djlint_command(root_dir: Path) -> list[str]:
+    """Return argv prefix to invoke djlint (venv executable preferred over python -m).
+
+    Some environments break ``python -m djlint`` (djlint 1.37+ on Windows) while
+    the ``.venv/Scripts/djlint(.exe)`` shim works. Prefer the venv binary when present.
+    """
+    scripts_dir = "Scripts" if sys.platform == "win32" else "bin"
+    exe_name = "djlint.exe" if sys.platform == "win32" else "djlint"
+    venv_djlint = root_dir / ".venv" / scripts_dir / exe_name
+    if venv_djlint.is_file():
+        return [str(venv_djlint)]
+    djlint_on_path = shutil.which("djlint")
+    if djlint_on_path:
+        return [djlint_on_path]
+    return [sys.executable, "-m", "djlint"]
 
 
 class CodeFormatter:
@@ -582,11 +600,11 @@ class CodeFormatter:
         print(f"{BOLD}JINJA2 TEMPLATE FORMATTING{RESET}")
         print("=" * 80)
 
-        python = sys.executable
+        djlint = resolve_djlint_command(self.root_dir)
         description = "Jinja2 templates (djlint)"
         step_header = "[TEMPLATES 1/1] Jinja2 templates (djlint)"
-        fix_cmd = [python, "-m", "djlint"] + targets + ["--reformat", "--quiet"]
-        check_cmd = [python, "-m", "djlint"] + targets + ["--check"]
+        fix_cmd = djlint + targets + ["--reformat", "--quiet"]
+        check_cmd = djlint + targets + ["--check"]
 
         print(f"\n{CYAN}{step_header}...{RESET}")
         print(f"   {MAGENTA}Command: {' '.join(fix_cmd)}{RESET}")
