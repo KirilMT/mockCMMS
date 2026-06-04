@@ -478,34 +478,34 @@ else {
     Write-Host "OK" -ForegroundColor Green
 }
 
-# Check if npm packages are already installed
-$packagesInstalled = $false
-if (Test-Path "node_modules/jscpd") {
-    if (Test-Path "node_modules/jest") {
-        if (Test-Path "node_modules/@playwright/test") {
-            $packagesInstalled = $true
-        }
-    }
-}
+# Install ALL devDependencies from package.json (eslint, jest, prettier, playwright, etc.)
+$npmCoreMarkers = @(
+    "node_modules/eslint",
+    "node_modules/prettier",
+    "node_modules/jest",
+    "node_modules/@playwright/test"
+)
+$packagesInstalled = ($npmCoreMarkers | Where-Object { Test-Path $_ }).Count -eq $npmCoreMarkers.Count
 
 if ($packagesInstalled) {
     Write-Host "   NPM dev packages already installed " -NoNewline -ForegroundColor White
     Write-Host "OK" -ForegroundColor Green
 }
 else {
-    Write-Host "   Installing " -NoNewline -ForegroundColor White
-    Write-Host "jscpd, jest, playwright" -NoNewline -ForegroundColor Magenta
+    Write-Host "   Installing npm devDependencies from " -NoNewline -ForegroundColor White
+    Write-Host "package.json" -NoNewline -ForegroundColor Magenta
     Write-Host "..." -ForegroundColor White
     Write-Host ""
 
-    # Install packages with warnings and notices suppressed
     $env:npm_config_loglevel = "error"
-    npm install jscpd jest jest-environment-jsdom @playwright/test --save-dev 2>&1 |
+    $npmInstallOutput = npm install 2>&1
+    $npmInstallExit = $LASTEXITCODE
+    $npmInstallOutput |
     Where-Object { $_ -notmatch "^npm warn" -and $_ -notmatch "^npm notice" } |
     Out-Null
     $env:npm_config_loglevel = $null
 
-    if ($LASTEXITCODE -eq 0) {
+    if ($npmInstallExit -eq 0) {
         Write-Host ""
         Write-Host "   NPM packages installed " -NoNewline -ForegroundColor White
         Write-Host "OK" -ForegroundColor Green
@@ -518,38 +518,26 @@ else {
     }
 }
 
-# Playwright Browser Install - Check if already installed
-$playwrightBrowsersPath = "$env:USERPROFILE\AppData\Local\ms-playwright"
-$browsersInstalled = $false
-if (Test-Path $playwrightBrowsersPath) {
-    $browserFolders = Get-ChildItem $playwrightBrowsersPath -Directory -ErrorAction SilentlyContinue
-    if ($browserFolders.Count -ge 3) {
-        $browsersInstalled = $true
-    }
-}
-
-if ($browsersInstalled) {
-    Write-Host "   Playwright browsers already installed " -NoNewline -ForegroundColor White
-    Write-Host "OK" -ForegroundColor Green
+# Playwright Chromium (matches CI / validate_code.py --project=chromium). Non-fatal: CI runners
+# may pre-install browsers; local installs can fail offline or behind proxies.
+Write-Host "   Ensuring Playwright Chromium is installed..." -ForegroundColor White
+$npxPlaywright = Get-Command npx -ErrorAction SilentlyContinue
+if (-not $npxPlaywright) {
+    Write-Warning "   npx not found; skipping Playwright browser install. Run later: npx playwright install chromium"
 }
 else {
-    Write-Host "   Installing " -NoNewline -ForegroundColor White
-    Write-Host "Playwright browsers" -NoNewline -ForegroundColor Magenta
-    Write-Host "..." -ForegroundColor White
-
-    # Suppress npm notices during Playwright install
-    npx playwright install 2>&1 |
-    Where-Object { $_ -notmatch "^npm notice" } |
-    Out-Null
-
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "   Browsers installed " -NoNewline -ForegroundColor White
+    $pwInstallOutput = @(npx playwright install chromium 2>&1)
+    $pwInstallExit = $LASTEXITCODE
+    $pwInstallFiltered = @($pwInstallOutput | Where-Object { $_ -notmatch "^npm notice" })
+    if ($pwInstallExit -eq 0) {
+        Write-Host "   Playwright Chromium " -NoNewline -ForegroundColor White
         Write-Host "OK" -ForegroundColor Green
     }
     else {
-        Write-Host "   Browser install " -NoNewline -ForegroundColor White
-        Write-Host "FAILED" -ForegroundColor Red
-        $script:ErrorCount++
+        Write-Warning "   Playwright Chromium install failed (non-fatal). E2E may fail until you run: npx playwright install chromium"
+        if ($pwInstallFiltered.Count -gt 0) {
+            Write-Host "   $($pwInstallFiltered -join "`n   ")" -ForegroundColor Gray
+        }
     }
 }
 
@@ -703,43 +691,62 @@ $supabaseUrl = ""
 $anonKey = ""
 $serviceKey = ""
 
-# Read example values to detect placeholder copies
-$exampleFile = Join-Path $projectRoot ".env.example"
-$exampleSupabaseUrl = ""; $exampleAnonKey = ""; $exampleServiceKey = ""
-if (Test-Path $exampleFile) {
-    foreach ($line in Get-Content $exampleFile) {
-        if ($line -match "SUPABASE_URL=(.*)") { $exampleSupabaseUrl = $Matches[1].Trim() }
-        if ($line -match "SUPABASE_ANON_KEY=(.*)") { $exampleAnonKey = $Matches[1].Trim() }
-        if ($line -match "SUPABASE_SERVICE_ROLE_KEY=(.*)") { $exampleServiceKey = $Matches[1].Trim() }
+function Get-EnvValue($line, $key) {
+    # Parse a "KEY=value" line from a .env file. Anchored to the line start
+    # (allowing indentation) so commented-out lines ("# KEY=...") and keys that
+    # merely share a prefix (SUPABASE_URL vs SUPABASE_URL_EXTRA) never match.
+    # Returns the trimmed, unquoted value, or $null when the key is not on this
+    # line. Matching is case-insensitive (PowerShell -match default).
+    $pattern = '^\s*' + [regex]::Escape($key) + '\s*=\s*(.*)$'
+    if ($line -notmatch $pattern) { return $null }
+    $value = $Matches[1].Trim()
+    # Strip a single pair of surrounding matching quotes (' or ").
+    if ($value.Length -ge 2) {
+        $first = $value.Substring(0, 1)
+        $last = $value.Substring($value.Length - 1, 1)
+        if (($first -eq '"' -and $last -eq '"') -or ($first -eq "'" -and $last -eq "'")) {
+            $value = $value.Substring(1, $value.Length - 2)
+        }
     }
+    return $value
 }
 
-# Read actual .env if present
+function Is-Placeholder($val) {
+    if (-not $val) { return $true }
+    # Multi-pattern placeholder detection (collab-style). We intentionally do NOT
+    # treat "equal to .env.example" as a placeholder: team SUPABASE_URL/ANON_KEY are
+    # pre-filled and copied into .env as the correct ready-to-use values.
+    $v = $val.Trim()
+    if ($v -match '(?i)^your[_-]') { return $true }
+    if ($v -match '(?i)your-project') { return $true }
+    if ($v -match '(?i)^example') { return $true }
+    if ($v -match '(?i)CHANGE_ME') { return $true }
+    if ($v -match '(?i)^change_me') { return $true }
+    if ($v -match '(?i)^<team-') { return $true }
+    if ($v -match '(?i)^replace_me') { return $true }
+    if ($v -match '(?i)^TODO') { return $true }
+    return $false
+}
+
+# Read actual .env if present (values normalized: trimmed + unquoted).
 if (Test-Path $envFile) {
     foreach ($line in Get-Content $envFile) {
-        if ($line -match "SUPABASE_URL=(.*)") { $supabaseUrl = $Matches[1].Trim() }
-        if ($line -match "SUPABASE_ANON_KEY=(.*)") { $anonKey = $Matches[1].Trim() }
-        if ($line -match "SUPABASE_SERVICE_ROLE_KEY=(.*)") { $serviceKey = $Matches[1].Trim() }
+        $parsedUrl = Get-EnvValue $line "SUPABASE_URL"
+        if ($null -ne $parsedUrl) { $supabaseUrl = $parsedUrl }
+        $parsedAnon = Get-EnvValue $line "SUPABASE_ANON_KEY"
+        if ($null -ne $parsedAnon) { $anonKey = $parsedAnon }
+        $parsedService = Get-EnvValue $line "SUPABASE_SERVICE_ROLE_KEY"
+        if ($null -ne $parsedService) { $serviceKey = $parsedService }
     }
-}
-
-function Is-Placeholder($val, $exampleVal) {
-    if (-not $val) { return $true }
-    # Common placeholder patterns. We intentionally do NOT treat "equal to the
-    # example value" as a placeholder: the shared team SUPABASE_URL/ANON_KEY are
-    # pre-filled in .env.example (and copied into .env), so a value matching the
-    # example is the correct, ready-to-use value - not a missing one.
-    if ($val -match "your[_-]" -or $val -match "your-project" -or $val -match "example" -or $val -match "CHANGE_ME") { return $true }
-    return $false
 }
 
 # URL + anon key are pre-filled from .env.example for zero-touch onboarding. We
 # only fall back to prompting if they are genuinely missing/placeholder (e.g. a
 # customized .env.example). The service-role key is optional (admin tasks only)
 # and is never prompted, so setup runs fully unattended for normal developers.
-if (Is-Placeholder $supabaseUrl $exampleSupabaseUrl) { $supabaseUrl = Read-Host "   SUPABASE_URL (e.g. https://your-project.supabase.co) - REQUIRED" }
+if (Is-Placeholder $supabaseUrl) { $supabaseUrl = (Read-Host "   SUPABASE_URL (e.g. https://your-project.supabase.co) - REQUIRED").Trim() }
 else { Write-Host "   SUPABASE_URL: using pre-configured team value " -NoNewline -ForegroundColor White; Write-Host "OK" -ForegroundColor Green }
-if (Is-Placeholder $anonKey $exampleAnonKey) { $anonKey = Read-Host "   SUPABASE_ANON_KEY - REQUIRED" }
+if (Is-Placeholder $anonKey) { $anonKey = (Read-Host "   SUPABASE_ANON_KEY - REQUIRED").Trim() }
 else { Write-Host "   SUPABASE_ANON_KEY: using pre-configured team value " -NoNewline -ForegroundColor White; Write-Host "OK" -ForegroundColor Green }
 
 if (-not $supabaseUrl -or -not $anonKey) {
@@ -752,10 +759,10 @@ $newEnv = @()
 $foundUse = $false; $foundUrl = $false; $foundAnon = $false; $foundService = $false
 if (Test-Path $envFile) {
     foreach ($line in (Get-Content $envFile)) {
-        if ($line -match "^USE_SUPABASE=") { $newEnv += "USE_SUPABASE=1"; $foundUse = $true }
-        elseif ($line -match "^SUPABASE_URL=") { $newEnv += "SUPABASE_URL=$supabaseUrl"; $foundUrl = $true }
-        elseif ($line -match "^SUPABASE_ANON_KEY=") { $newEnv += "SUPABASE_ANON_KEY=$anonKey"; $foundAnon = $true }
-        elseif ($line -match "^SUPABASE_SERVICE_ROLE_KEY=") { $newEnv += "SUPABASE_SERVICE_ROLE_KEY=$serviceKey"; $foundService = $true }
+        if ($line -match '^\s*USE_SUPABASE\s*=') { $newEnv += "USE_SUPABASE=1"; $foundUse = $true }
+        elseif ($line -match '^\s*SUPABASE_URL\s*=') { $newEnv += "SUPABASE_URL=$supabaseUrl"; $foundUrl = $true }
+        elseif ($line -match '^\s*SUPABASE_ANON_KEY\s*=') { $newEnv += "SUPABASE_ANON_KEY=$anonKey"; $foundAnon = $true }
+        elseif ($line -match '^\s*SUPABASE_SERVICE_ROLE_KEY\s*=') { $newEnv += "SUPABASE_SERVICE_ROLE_KEY=$serviceKey"; $foundService = $true }
         else { $newEnv += $line }
     }
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Code Formatting Script — Single Source of Truth for ALL formatting.
 
-REQUIREMENT: For YAML formatting, you must have both 'prettier' and
-'prettier-plugin-yaml' installed as dev dependencies:
-    npm install --save-dev prettier prettier-plugin-yaml
+REQUIREMENT: Node devDependencies (prettier, eslint, jest, playwright, etc.) must
+be installed from package.json:
+    npm install
 
 Actively formats code using configured formatters:
 - Whitespace: trailing whitespace removal, EOF newline normalization (ALL text files)
@@ -426,7 +426,8 @@ class CodeFormatter:
             print(
                 "   ⚠️  prettier-plugin-yaml not installed — YAML files will NOT be "
                 "formatted!\n"
-                "      Run: npm install --save-dev prettier-plugin-yaml"
+                "      Run: npm install\n"
+                "      (installs all devDependencies from package.json)"
             )
             return False
         return True
