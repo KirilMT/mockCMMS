@@ -3,13 +3,13 @@
 # When a pull request is opened, the people listed here will be
 # automatically requested for a review.
 
-# All files in the repository are owned by you.
-* @KirilMT
+# Default owner for github.tesla.com (mntc-biw/mockCMMS).
+* @kmartineztamayo
 
 # Lock service and collaborative dev tooling
-src/services/lock_manager.py @KirilMT
-src/services/lock_manager_app.py @KirilMT
-src/services/lock_client.py @KirilMT
-tests/backend/test_lock_manager.py @KirilMT
-scripts/cleanup_locks.py @KirilMT
-.github/hooks/ @KirilMT
+src/services/lock_manager.py @kmartineztamayo
+src/services/lock_manager_app.py @kmartineztamayo
+src/services/lock_client.py @kmartineztamayo
+tests/backend/test_lock_manager.py @kmartineztamayo
+scripts/cleanup_locks.py @kmartineztamayo
+.github/hooks/ @kmartineztamayo
