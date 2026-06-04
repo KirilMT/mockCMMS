@@ -725,16 +725,22 @@ if (Test-Path $envFile) {
 
 function Is-Placeholder($val, $exampleVal) {
     if (-not $val) { return $true }
-    # If equal to example placeholder, treat as missing
-    if ($exampleVal -and $val -eq $exampleVal) { return $true }
-    # Common placeholder patterns
+    # Common placeholder patterns. We intentionally do NOT treat "equal to the
+    # example value" as a placeholder: the shared team SUPABASE_URL/ANON_KEY are
+    # pre-filled in .env.example (and copied into .env), so a value matching the
+    # example is the correct, ready-to-use value - not a missing one.
     if ($val -match "your[_-]" -or $val -match "your-project" -or $val -match "example" -or $val -match "CHANGE_ME") { return $true }
     return $false
 }
 
+# URL + anon key are pre-filled from .env.example for zero-touch onboarding. We
+# only fall back to prompting if they are genuinely missing/placeholder (e.g. a
+# customized .env.example). The service-role key is optional (admin tasks only)
+# and is never prompted, so setup runs fully unattended for normal developers.
 if (Is-Placeholder $supabaseUrl $exampleSupabaseUrl) { $supabaseUrl = Read-Host "   SUPABASE_URL (e.g. https://your-project.supabase.co) - REQUIRED" }
+else { Write-Host "   SUPABASE_URL: using pre-configured team value " -NoNewline -ForegroundColor White; Write-Host "OK" -ForegroundColor Green }
 if (Is-Placeholder $anonKey $exampleAnonKey) { $anonKey = Read-Host "   SUPABASE_ANON_KEY - REQUIRED" }
-if (Is-Placeholder $serviceKey $exampleServiceKey) { $serviceKey = Read-Host "   SUPABASE_SERVICE_ROLE_KEY (optional, recommended for admin tasks)" }
+else { Write-Host "   SUPABASE_ANON_KEY: using pre-configured team value " -NoNewline -ForegroundColor White; Write-Host "OK" -ForegroundColor Green }
 
 if (-not $supabaseUrl -or -not $anonKey) {
     Write-Error "SUPABASE_URL and SUPABASE_ANON_KEY are required for live locking. Setup cannot continue."
