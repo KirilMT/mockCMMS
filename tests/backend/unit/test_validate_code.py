@@ -322,7 +322,7 @@ class TestValidatePythonBackendPaths:
     """Tests covering all branch paths in validate_python_backend.
 
     Exercises every combination of quick/full mode, files/no-files, and scope detection
-    so that diff-cover sees 92%+ coverage for new lines.
+    so that diff-cover sees 95%+ coverage for new lines.
     """
 
     @pytest.fixture(autouse=True)
@@ -676,7 +676,7 @@ class TestDiffCoverFailure:
                 return (True, "diff-cover 1.0")
             # diff-cover check FAILS
             if "diff-cover" in cmd and "coverage.xml" in cmd:
-                return (False, "Coverage below 92%")
+                return (False, "Coverage below 95%")
             return (True, "")
 
         monkeypatch.setattr(validate_code, "run_command", mock_run)
@@ -701,7 +701,7 @@ class TestDiffCoverStrictQuickMode:
             if "diff-cover" in cmd and "--version" in cmd:
                 return (True, "diff-cover 1.0")
             if "diff-cover" in cmd and "coverage.xml" in cmd:
-                return (False, "Coverage below 92%")
+                return (False, "Coverage below 95%")
             return (True, "")
 
         monkeypatch.setattr(validate_code, "run_command", mock_run)
@@ -915,6 +915,84 @@ class TestValidateJsFrontend:
         monkeypatch.setattr(validate_code, "run_command", fake_run)
         result = validate_code.validate_javascript_frontend(quick=False, files=None)
         assert result is False
+
+    def test_files_mode_with_eslint_targets(self, monkeypatch):
+        """Files= with JS targets exercises the targeted ESLint branch."""
+        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/npm")
+        monkeypatch.setattr(validate_code, "run_command", lambda *a, **k: (True, ""))
+        result = validate_code.validate_javascript_frontend(
+            quick=False, files=["src/static/js/base.js"]
+        )
+        assert result is True
+
+    def test_frontend_diff_cover_skipped_when_no_lcov(self, monkeypatch):
+        """No coverage/lcov.info => frontend diff-cover is skipped (soft pass)."""
+        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/npm")
+        real_exists = os.path.exists
+        monkeypatch.setattr(
+            validate_code.os.path,
+            "exists",
+            lambda p: False if "lcov.info" in str(p) else real_exists(p),
+        )
+        monkeypatch.setattr(validate_code, "run_command", lambda *a, **k: (True, ""))
+        result = validate_code.validate_javascript_frontend(quick=False, files=None)
+        assert result is True
+
+    def test_frontend_diff_cover_success(self, monkeypatch):
+        """Lcov present + diff-cover available + passing gate => True."""
+        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/npm")
+        real_exists = os.path.exists
+        monkeypatch.setattr(
+            validate_code.os.path,
+            "exists",
+            lambda p: True if "lcov.info" in str(p) else real_exists(p),
+        )
+        monkeypatch.setattr(validate_code, "run_command", lambda *a, **k: (True, ""))
+        result = validate_code.validate_javascript_frontend(quick=False, files=None)
+        assert result is True
+
+    def test_frontend_diff_cover_failure_blocks(self, monkeypatch):
+        """Lcov present + diff-cover gate fails => overall validation fails."""
+        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/npm")
+        real_exists = os.path.exists
+        monkeypatch.setattr(
+            validate_code.os.path,
+            "exists",
+            lambda p: True if "lcov.info" in str(p) else real_exists(p),
+        )
+
+        def fake_run(cmd, *a, **k):
+            # diff-cover --version (availability probe) succeeds
+            if "diff-cover" in cmd and "--version" in cmd:
+                return True, ""
+            # diff-cover coverage gate fails
+            if "diff-cover" in cmd and any("lcov.info" in str(c) for c in cmd):
+                return False, ""
+            return True, ""
+
+        monkeypatch.setattr(validate_code, "run_command", fake_run)
+        result = validate_code.validate_javascript_frontend(quick=False, files=None)
+        assert result is False
+
+    def test_frontend_diff_cover_missing_tool_soft_pass(self, monkeypatch):
+        """Lcov present but diff-cover not installed => soft pass."""
+        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/npm")
+        real_exists = os.path.exists
+        monkeypatch.setattr(
+            validate_code.os.path,
+            "exists",
+            lambda p: True if "lcov.info" in str(p) else real_exists(p),
+        )
+
+        def fake_run(cmd, *a, **k):
+            # diff-cover availability probe fails => treated as not installed
+            if "diff-cover" in cmd and "--version" in cmd:
+                return False, ""
+            return True, ""
+
+        monkeypatch.setattr(validate_code, "run_command", fake_run)
+        result = validate_code.validate_javascript_frontend(quick=False, files=None)
+        assert result is True
 
     def test_detect_changed_scopes_backslash(self, monkeypatch):
         result = validate_code.detect_changed_scopes(files=["src\\app.py"])

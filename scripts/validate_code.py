@@ -877,7 +877,7 @@ def validate_python_backend(
     # _cov_sources (comprehensive) — Lists EVERY directory/file containing
     # Python source code.  Used by Step 9 (both quick and full) to generate
     # .coverage + coverage.xml with data for ALL Python files. This ensures
-    # both Step 10 (total ≥85%) and Step 11 (diff-cover ≥92%) can validate
+    # both Step 10 (total ≥85%) and Step 11 (diff-cover ≥95%) can validate
     # coverage for ANY Python file — not just src/apps. If a new
     # top-level package or root .py file is added, add a "--cov=<path>"
     # entry here.  Missing an entry means coverage reports 0% for that
@@ -891,7 +891,7 @@ def validate_python_backend(
     # ARCHITECTURE (same in CI, validate_code.py, and pre-commit):
     #   Step 9  → _cov_sources  (comprehensive .coverage + coverage.xml)
     #   Step 10 → coverage report --fail-under=85  (reads .coverage from Step 9)
-    #   Step 11 → diff-cover coverage.xml  (new code ≥92% coverage)
+    #   Step 11 → diff-cover coverage.xml  (new code ≥95% coverage)
     _FULL_TESTPATHS = ["tests/backend", "apps"]
     _cov_sources = [
         "--cov=src",
@@ -1014,9 +1014,9 @@ def validate_python_backend(
         print(msg10)
         checks.append(("Total Coverage Threshold", True))
 
-    # 11. Diff Coverage validation (New Code >= 92%)
+    # 11. Diff Coverage validation (New Code >= 95%)
     # Runs in BOTH modes (assuming coverage.xml exists).
-    # Threshold matches CI (ci.yml) — both use --fail-under=92.
+    # Threshold matches CI (ci.yml) — both use --fail-under=95.
     # QUICK MODE & FULL MODE: Strict (fail blocks commit).
     print_section("Step 11/11: Diff (Patch) Coverage")
     if not os.path.exists("coverage.xml"):
@@ -1037,7 +1037,7 @@ def validate_python_backend(
                 "diff-cover",
                 "coverage.xml",
                 f"--compare-branch={compare_branch}",
-                "--fail-under=92",
+                "--fail-under=95",
                 "--include-untracked",  # Must include untracked new files as well
             ]
 
@@ -1054,7 +1054,7 @@ def validate_python_backend(
 
             success, _ = run_command(
                 diff_cover_cmd,
-                "Diff Coverage Check (New Code needs 92% coverage)",
+                "Diff Coverage Check (New Code needs 95% coverage)",
             )
             checks.append(("Diff Coverage", success))
         else:
@@ -1220,7 +1220,7 @@ def validate_javascript_frontend(
     # 1. ESLint targets check
     if files:
         if eslint_targets:
-            print_section("Step 1/3: JavaScript Linting (eslint)")
+            print_section("Step 1/4: JavaScript Linting (eslint)")
             eslint_success, _ = run_command(
                 ["npx", "eslint"]
                 + eslint_targets
@@ -1231,7 +1231,7 @@ def validate_javascript_frontend(
         else:
             eslint_success = True
     else:
-        print_section("Step 1/3: JavaScript Linting (eslint)")
+        print_section("Step 1/4: JavaScript Linting (eslint)")
         eslint_success, _ = run_command(
             [
                 "npx",
@@ -1247,7 +1247,7 @@ def validate_javascript_frontend(
     checks.append(("ESLint", eslint_success))
 
     # 2. JavaScript tests (Jest)
-    print_section("Step 2/3: JavaScript Tests (jest)")
+    print_section("Step 2/4: JavaScript Tests (jest)")
     if quick:
         # Detect scopes ONCE for frontend (same pattern as backend Step 9)
         scopes = detect_changed_scopes(files)
@@ -1312,8 +1312,49 @@ def validate_javascript_frontend(
         )
     checks.append(("Jest Tests", success))
 
-    # 3. E2E tests (Playwright) - MATCHES CI
-    print_section("Step 3/3: E2E Tests (playwright)")
+    # 3. Frontend Diff Coverage (New Code >= 95%) - MATCHES CI (jest-tests job).
+    # Enforces the SAME strict new-code threshold as the backend, now for JS.
+    # Reads Jest's coverage/lcov.info, which is only produced when Jest runs with
+    # --coverage (full mode). Skipped gracefully when the report is absent (quick
+    # mode runs `npm test` without coverage) or when diff-cover is unavailable.
+    # The 95% threshold mirrors ci.yml's NEW_CODE_COVERAGE_MIN.
+    print_section("Step 3/4: Frontend Diff (Patch) Coverage")
+    lcov_path = os.path.join("coverage", "lcov.info")
+    if not os.path.exists(lcov_path):
+        msg_lcov = (
+            f"{Colors.OKCYAN}[INFO] {lcov_path} not found (Jest coverage not "
+            f"generated), skipping frontend diff-cover.{Colors.ENDC}"
+        )
+        print(msg_lcov)
+        checks.append(("Frontend Diff Coverage", True))
+    else:
+        dc_available, _ = run_command(
+            ["diff-cover", "--version"], "Check diff-cover", check=False
+        )
+        if dc_available:
+            compare_branch = "HEAD" if quick else "origin/main"
+            fe_success, _ = run_command(
+                [
+                    "diff-cover",
+                    lcov_path,
+                    f"--compare-branch={compare_branch}",
+                    "--fail-under=95",
+                    "--include-untracked",
+                ],
+                "Frontend Diff Coverage (New JS needs 95% coverage)",
+            )
+            checks.append(("Frontend Diff Coverage", fe_success))
+        else:
+            msg_fdc = (
+                f"{Colors.OKCYAN}[INFO] diff-cover not installed. Run "
+                f"'pip install diff-cover' to enable frontend patch checks."
+                f"{Colors.ENDC}"
+            )
+            print(msg_fdc)
+            checks.append(("Frontend Diff Coverage", True))
+
+    # 4. E2E tests (Playwright) - MATCHES CI
+    print_section("Step 4/4: E2E Tests (playwright)")
     if not quick:
         # Force E2E_TEST=true so production DBs are not touched. Pass only this
         # override — do not copy os.environ, which would overwrite ironclad PATH

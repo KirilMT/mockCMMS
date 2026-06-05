@@ -216,121 +216,116 @@ class TestExtractPythonEmbeddable:
 
 
 # ============================================================================
-# install_pip
+# enable_site_packages
 # ============================================================================
 
 
-class TestInstallPip:
-    """Tests for the pip installer (mocked subprocess)."""
+def _pth_path(python_dir: Path) -> Path:
+    """Return the embeddable ._pth path for the configured Python version."""
+    tag = bp.PYTHON_VERSION.replace(".", "")[:3]
+    return python_dir / f"python{tag}._pth"
 
-    def test_installs_pip_successfully(self, tmp_path, monkeypatch):
-        """Successful pip install should not raise."""
+
+class TestEnableSitePackages:
+    """Tests for the embeddable ._pth configuration."""
+
+    def test_enables_site_and_adds_site_packages(self, tmp_path, monkeypatch):
+        """A default ._pth should gain site-packages and enable site."""
         python_dir = tmp_path / "python"
         python_dir.mkdir()
-        (python_dir / "python.exe").write_text("fake")
-        # Create pth file with commented import site
-        pth = python_dir / f"python{bp.PYTHON_VERSION.replace('.', '')[:3]}._pth"
-        pth.write_text("#import site\n.\n")
+        tag = bp.PYTHON_VERSION.replace(".", "")[:3]
+        pth = _pth_path(python_dir)
+        pth.write_text(f"python{tag}.zip\n.\n#import site\n")
         monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
-        monkeypatch.setattr(
-            bp,
-            "_secure_download",
-            lambda url, dest: dest.write_text("fake"),
-        )
-        monkeypatch.setattr(
-            bp.subprocess,
-            "run",
-            lambda *a, **kw: MagicMock(returncode=0, stdout="pip 24.0", stderr=""),
-        )
-        bp.install_pip()
-        # Verify pth was modified
+
+        bp.enable_site_packages()
+
         content = pth.read_text()
         assert "import site" in content
         assert "#import site" not in content
+        assert "Lib\\site-packages" in content
+        assert f"python{tag}.zip" in content
+        assert "." in content
 
-    def test_pth_already_has_import_site(self, tmp_path, monkeypatch):
-        """If pth already has 'import site', it should not be duplicated."""
+    def test_idempotent_no_duplicates(self, tmp_path, monkeypatch):
+        """Running twice must not duplicate any entry."""
         python_dir = tmp_path / "python"
         python_dir.mkdir()
-        (python_dir / "python.exe").write_text("fake")
-        pth = python_dir / f"python{bp.PYTHON_VERSION.replace('.', '')[:3]}._pth"
-        pth.write_text("import site\n.\n")
+        tag = bp.PYTHON_VERSION.replace(".", "")[:3]
+        pth = _pth_path(python_dir)
+        pth.write_text(f"python{tag}.zip\n.\n#import site\n")
         monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
-        monkeypatch.setattr(
-            bp,
-            "_secure_download",
-            lambda url, dest: dest.write_text("fake"),
-        )
-        monkeypatch.setattr(
-            bp.subprocess,
-            "run",
-            lambda *a, **kw: MagicMock(returncode=0, stdout="pip 24.0", stderr=""),
-        )
-        bp.install_pip()
-        assert pth.read_text().count("import site") == 1
 
-    def test_pth_missing(self, tmp_path, monkeypatch, capsys):
-        """Missing pth file should print a warning."""
+        bp.enable_site_packages()
+        bp.enable_site_packages()
+
+        content = pth.read_text()
+        assert content.count("import site") == 1
+        assert content.count("Lib\\site-packages") == 1
+
+    def test_recreates_missing_pth(self, tmp_path, monkeypatch, capsys):
+        """A missing ._pth file should be recreated with required entries."""
         python_dir = tmp_path / "python"
         python_dir.mkdir()
-        (python_dir / "python.exe").write_text("fake")
         monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
-        monkeypatch.setattr(
-            bp,
-            "_secure_download",
-            lambda url, dest: dest.write_text("fake"),
-        )
-        monkeypatch.setattr(
-            bp.subprocess,
-            "run",
-            lambda *a, **kw: MagicMock(returncode=0, stdout="pip 24.0", stderr=""),
-        )
-        bp.install_pip()
-        assert "not found" in capsys.readouterr().out
 
-    def test_pip_install_failure(self, tmp_path, monkeypatch):
-        """Failed pip install should raise RuntimeError."""
+        bp.enable_site_packages()
+
+        assert "recreating" in capsys.readouterr().out
+        content = _pth_path(python_dir).read_text()
+        assert "Lib\\site-packages" in content
+        assert "import site" in content
+
+    def test_uses_glob_fallback_for_nonstandard_pth(self, tmp_path, monkeypatch):
+        """A differently named python*._pth should still be picked up."""
         python_dir = tmp_path / "python"
         python_dir.mkdir()
-        (python_dir / "python.exe").write_text("fake")
+        # Default name (python312._pth) absent; a variant exists instead.
+        variant = python_dir / "python399._pth"
+        variant.write_text("python399.zip\n.\n#import site\n")
         monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
-        monkeypatch.setattr(
-            bp,
-            "_secure_download",
-            lambda url, dest: dest.write_text("fake"),
-        )
-        call_count = [0]
 
-        def mock_run(*a, **kw):
-            call_count[0] += 1
-            return MagicMock(returncode=1, stdout="error", stderr="fail")
+        bp.enable_site_packages()
 
-        monkeypatch.setattr(bp.subprocess, "run", mock_run)
-        with pytest.raises(RuntimeError, match="pip installation failed"):
-            bp.install_pip()
+        content = variant.read_text()
+        assert "Lib\\site-packages" in content
+        assert "import site" in content
 
-    def test_pip_verify_failure(self, tmp_path, monkeypatch):
-        """Failed pip verify should raise RuntimeError."""
+    def test_preserves_existing_entries(self, tmp_path, monkeypatch):
+        """Pre-existing path entries must be kept, not dropped."""
         python_dir = tmp_path / "python"
         python_dir.mkdir()
-        (python_dir / "python.exe").write_text("fake")
+        tag = bp.PYTHON_VERSION.replace(".", "")[:3]
+        pth = _pth_path(python_dir)
+        pth.write_text(f"python{tag}.zip\n.\nimport site\n")
         monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
-        monkeypatch.setattr(
-            bp,
-            "_secure_download",
-            lambda url, dest: dest.write_text("fake"),
-        )
-        call_count = [0]
 
-        def mock_run(*a, **kw):
-            call_count[0] += 1
-            if call_count[0] == 1:
-                return MagicMock(returncode=0, stdout="installed", stderr="")
-            return MagicMock(returncode=1, stdout="", stderr="not found")
+        bp.enable_site_packages()
 
-        monkeypatch.setattr(bp.subprocess, "run", mock_run)
-        with pytest.raises(RuntimeError, match="not installed correctly"):
-            bp.install_pip()
+        content = pth.read_text()
+        assert f"python{tag}.zip" in content
+        assert content.count("import site") == 1
+        assert "Lib\\site-packages" in content
+
+
+# ============================================================================
+# _verify_site_packages
+# ============================================================================
+
+
+class TestVerifySitePackages:
+    """Tests for the post-install site-packages sanity check."""
+
+    def test_passes_with_dist_info(self, tmp_path, capsys):
+        """A site-packages dir with a .dist-info must pass."""
+        (tmp_path / "flask-3.1.3.dist-info").mkdir()
+        bp._verify_site_packages(tmp_path)
+        assert "distributions installed" in capsys.readouterr().out
+
+    def test_raises_when_empty(self, tmp_path):
+        """An empty site-packages dir must raise (no wheels installed)."""
+        with pytest.raises(RuntimeError, match="No packages were installed"):
+            bp._verify_site_packages(tmp_path)
 
 
 # ============================================================================
@@ -339,54 +334,74 @@ class TestInstallPip:
 
 
 class TestInstallDependencies:
-    """Tests for dependency installation."""
+    """Tests for the cross-platform Windows-wheel dependency installer."""
 
-    def test_successful_install(self, tmp_path, monkeypatch):
-        """Successful dependency installation should complete."""
-        monkeypatch.setattr(bp, "PYTHON_DIR", tmp_path / "python")
-        (tmp_path / "python").mkdir()
-        (tmp_path / "python" / "python.exe").write_text("fake")
+    def _setup(self, tmp_path, monkeypatch):
+        """Create a minimal build layout and patch module globals."""
+        python_dir = tmp_path / "python"
+        python_dir.mkdir()
+        monkeypatch.setattr(bp, "PYTHON_DIR", python_dir)
         monkeypatch.setattr(bp, "REPO_ROOT", tmp_path)
         (tmp_path / "requirements.txt").write_text("flask\n")
+        return python_dir
+
+    def test_successful_install(self, tmp_path, monkeypatch):
+        """A successful install with packages present should not raise."""
+        python_dir = self._setup(tmp_path, monkeypatch)
+        site_packages = python_dir / "Lib" / "site-packages"
+
+        def fake_run(*a, **kw):
+            # Simulate pip unpacking a wheel (creates a .dist-info).
+            site_packages.mkdir(parents=True, exist_ok=True)
+            (site_packages / "flask-3.1.3.dist-info").mkdir(exist_ok=True)
+            return MagicMock(returncode=0, stdout="ok", stderr="")
+
+        monkeypatch.setattr(bp.subprocess, "run", fake_run)
+        bp.install_dependencies()
+
+    def test_command_uses_cross_platform_flags(self, tmp_path, monkeypatch):
+        """The pip command must target Windows wheels via --platform/--target."""
+        python_dir = self._setup(tmp_path, monkeypatch)
+        site_packages = python_dir / "Lib" / "site-packages"
+        captured = {}
+
+        def fake_run(cmd, *a, **kw):
+            captured["cmd"] = cmd
+            site_packages.mkdir(parents=True, exist_ok=True)
+            (site_packages / "x-1.0.dist-info").mkdir(exist_ok=True)
+            return MagicMock(returncode=0, stdout="ok", stderr="")
+
+        monkeypatch.setattr(bp.subprocess, "run", fake_run)
+        bp.install_dependencies()
+
+        cmd = captured["cmd"]
+        assert "--platform" in cmd
+        assert bp.TARGET_PLATFORM in cmd
+        assert "--only-binary=:all:" in cmd
+        assert "--target" in cmd
+        assert bp._ABI_TAG in cmd
+        assert "-r" in cmd
+
+    def test_install_failure_raises(self, tmp_path, monkeypatch):
+        """A non-zero pip exit should raise RuntimeError."""
+        self._setup(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            bp.subprocess,
+            "run",
+            lambda *a, **kw: MagicMock(returncode=1, stdout="", stderr="boom"),
+        )
+        with pytest.raises(RuntimeError, match="Failed to install Windows"):
+            bp.install_dependencies()
+
+    def test_empty_install_raises(self, tmp_path, monkeypatch):
+        """Pip 'succeeds' but installs nothing -> verification must fail."""
+        self._setup(tmp_path, monkeypatch)
         monkeypatch.setattr(
             bp.subprocess,
             "run",
             lambda *a, **kw: MagicMock(returncode=0, stdout="ok", stderr=""),
         )
-        bp.install_dependencies()
-
-    def test_pip_not_available(self, tmp_path, monkeypatch):
-        """Should raise if pip is not available."""
-        monkeypatch.setattr(bp, "PYTHON_DIR", tmp_path / "python")
-        (tmp_path / "python").mkdir()
-        (tmp_path / "python" / "python.exe").write_text("fake")
-        monkeypatch.setattr(bp, "REPO_ROOT", tmp_path)
-        (tmp_path / "requirements.txt").write_text("flask\n")
-        monkeypatch.setattr(
-            bp.subprocess,
-            "run",
-            lambda *a, **kw: MagicMock(returncode=1, stdout="", stderr="err"),
-        )
-        with pytest.raises(RuntimeError, match="pip is not installed"):
-            bp.install_dependencies()
-
-    def test_dependency_install_failure(self, tmp_path, monkeypatch):
-        """Should raise if pip install -r fails."""
-        monkeypatch.setattr(bp, "PYTHON_DIR", tmp_path / "python")
-        (tmp_path / "python").mkdir()
-        (tmp_path / "python" / "python.exe").write_text("fake")
-        monkeypatch.setattr(bp, "REPO_ROOT", tmp_path)
-        (tmp_path / "requirements.txt").write_text("flask\n")
-        call_count = [0]
-
-        def mock_run(*a, **kw):
-            call_count[0] += 1
-            if call_count[0] == 1:
-                return MagicMock(returncode=0, stdout="pip ok", stderr="")
-            return MagicMock(returncode=1, stdout="", stderr="install failed")
-
-        monkeypatch.setattr(bp.subprocess, "run", mock_run)
-        with pytest.raises(RuntimeError, match="Failed to install"):
+        with pytest.raises(RuntimeError, match="No packages were installed"):
             bp.install_dependencies()
 
 
@@ -597,10 +612,14 @@ class TestMain:
             lambda *a, **kw: MagicMock(returncode=0, stdout="ok", stderr=""),
         )
 
-        # Mock extract to create python dir
+        # Mock extract to create python dir + a populated site-packages so the
+        # post-install verification (which looks for *.dist-info) passes.
         def fake_extract():
             python_dir.mkdir(parents=True, exist_ok=True)
             (python_dir / "python.exe").write_text("fake")
+            sp = python_dir / "Lib" / "site-packages"
+            sp.mkdir(parents=True, exist_ok=True)
+            (sp / "flask-3.1.3.dist-info").mkdir(exist_ok=True)
 
         monkeypatch.setattr(bp, "extract_python_embeddable", fake_extract)
 
@@ -652,9 +671,11 @@ class TestMain:
         )
 
         def fake_extract():
-            (dist_dir / f"mockCMMS-portable-v{override}" / "python").mkdir(
-                parents=True, exist_ok=True
-            )
+            target = dist_dir / f"mockCMMS-portable-v{override}" / "python"
+            target.mkdir(parents=True, exist_ok=True)
+            sp = target / "Lib" / "site-packages"
+            sp.mkdir(parents=True, exist_ok=True)
+            (sp / "flask-3.1.3.dist-info").mkdir(exist_ok=True)
 
         monkeypatch.setattr(bp, "extract_python_embeddable", fake_extract)
 

@@ -1,19 +1,28 @@
 """Build Portable Windows Distribution for mockCMMS.
 
 This script creates a zero-installation, portable distribution package
-that allows non-technical users to run mockCMMS without Python, Git,
-or any technical setup required.
+that allows non-technical users to run mockCMMS on Windows without Python,
+Git, or any technical setup required.
+
+The build itself is **host-OS independent**: it assembles the Windows
+distribution by downloading the official Windows Python *embeddable* package
+and unpacking the Windows (``win_amd64``) wheels of every dependency into it
+via ``pip install --target ... --platform win_amd64 --only-binary=:all:``.
+Because pip only *unzips* prebuilt wheels (it never compiles or executes
+anything), the produced artifact is byte-for-byte equivalent to one built
+natively on Windows, yet the build runs on Linux, macOS, or Windows. This lets
+CI build the portable distribution on a Linux self-hosted runner.
 
 Usage:
-    python scripts/build_portable.py
+    python scripts/build_portable.py [--version X.Y.Z]
 
 Output:
     dist/mockCMMS-portable-v{VERSION}.zip
 
 Requirements:
-    - Windows OS
-    - Internet connection (to download Python embeddable package)
-    - 500MB free disk space
+    - Python 3.10+ on the build host (any OS) with a modern pip
+    - Internet connection (to fetch the embeddable package + wheels)
+    - ~500MB free disk space
 """
 
 import argparse
@@ -35,6 +44,12 @@ PYTHON_EMBED_URL = (
     f"https://www.python.org/ftp/python/{PYTHON_VERSION}/"
     f"python-{PYTHON_VERSION}-embed-amd64.zip"
 )
+
+# The distribution always targets 64-bit Windows CPython. These drive pip's
+# cross-platform wheel resolution so the build is independent of the host OS.
+TARGET_PLATFORM = "win_amd64"
+_PY_MAJOR_MINOR = ".".join(PYTHON_VERSION.split(".")[:2])  # e.g. "3.12"
+_ABI_TAG = "cp" + _PY_MAJOR_MINOR.replace(".", "")  # e.g. "cp312"
 
 # Directories
 REPO_ROOT = Path(__file__).parent.parent
@@ -144,130 +159,136 @@ def extract_python_embeddable() -> None:
     print("✅ Python extracted successfully")
 
 
-def install_pip() -> None:
-    """Install pip in the embedded Python."""
-    print_step("Installing pip")
+def enable_site_packages() -> None:
+    """Configure the embeddable interpreter to load bundled dependencies.
 
-    python_exe = PYTHON_DIR / "python.exe"
+    The Windows embeddable distribution ships a ``pythonXYZ._pth`` file that
+    fully governs ``sys.path`` and, by default, disables ``site`` and the
+    ``Lib\\site-packages`` directory. Rewrite it so the dependencies we unpack
+    into ``Lib\\site-packages`` are importable at runtime, exactly as a normal
+    Windows install would resolve them.
 
-    # Enable site-packages in python312._pth FIRST
-    pth_file = PYTHON_DIR / f"python{PYTHON_VERSION.replace('.', '')[:3]}._pth"
+    The function merges the required entries into whatever the embeddable ships
+    (preserving the stdlib zip and ``.``) and is idempotent, so it can never
+    duplicate lines or drop the standard library from the path. If the ``._pth``
+    file is missing (an unexpected layout), it is recreated from scratch so the
+    build still produces a working interpreter.
+    """
+    print_step("Configuring Embeddable Python Path")
+
+    tag = PYTHON_VERSION.replace(".", "")[:3]  # e.g. "312"
+    pth_file = PYTHON_DIR / f"python{tag}._pth"
+    if not pth_file.exists():
+        # Be robust to future embeddable layouts: use any shipped *._pth.
+        candidates = sorted(PYTHON_DIR.glob("python*._pth"))
+        if candidates:
+            pth_file = candidates[0]
+
+    # The four entries the runtime needs: stdlib zip, the app dir ("."), the
+    # bundled dependencies, and site processing (for packages that ship .pth
+    # files / namespace packages).
+    required = [f"python{tag}.zip", ".", "Lib\\site-packages", "import site"]
+
+    existing: list[str] = []
     if pth_file.exists():
-        print(f"✏️  Modifying {pth_file.name} to enable site-packages")
-        content = pth_file.read_text()
-
-        # Remove any line with just "#import site"
-        lines = content.splitlines()
-        new_lines = []
-        site_enabled = False
-
-        for line in lines:
-            if line.strip() == "#import site":
-                new_lines.append("import site")
-                site_enabled = True
-            elif line.strip() == "import site":
-                new_lines.append(line)
-                site_enabled = True
-            else:
-                new_lines.append(line)
-
-        # If "import site" wasn't found at all, add it
-        if not site_enabled:
-            new_lines.append("import site")
-
-        new_content = "\n".join(new_lines) + "\n"
-        pth_file.write_text(new_content)
-        print("✅ site-packages enabled")
+        for line in pth_file.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            # Drop blanks and comments (including the default "#import site").
+            if not stripped or stripped.startswith("#"):
+                continue
+            existing.append(stripped)
+        print(f"✏️  Updating {pth_file.name} to enable site-packages")
     else:
-        print(f"⚠️  Warning: {pth_file.name} not found")
+        print(f"⚠️  Warning: ._pth file not found in {PYTHON_DIR}; recreating it")
 
-    # Download get-pip.py
-    get_pip_url = "https://bootstrap.pypa.io/get-pip.py"
-    get_pip_path = PYTHON_DIR / "get-pip.py"
+    merged = list(existing)
+    for entry in required:
+        if entry not in merged:
+            merged.append(entry)
 
-    print("📥 Downloading get-pip.py")
-    _secure_download(get_pip_url, get_pip_path)
-    print(f"✅ Downloaded to: {get_pip_path}")
+    pth_file.write_text("\n".join(merged) + "\n", encoding="utf-8")
+    print("✅ site-packages enabled")
 
-    # Install pip with verbose output
-    print(f"⚙️  Installing pip using: {python_exe}")
-    result = subprocess.run(
-        [str(python_exe), str(get_pip_path), "--no-warn-script-location"],
-        capture_output=True,
-        text=True,
-    )
 
-    if result.returncode != 0:
-        print(result.stdout)
-        if result.stderr:
-            print(f"⚠️  Warnings/Errors:\n{result.stderr}")
+def _verify_site_packages(site_packages: Path) -> None:
+    """Fail loudly if no packages landed in the embeddable site-packages.
+
+    Catches the silent-empty-install failure mode (e.g. a requirement with no
+    Windows wheel under ``--only-binary``) before a broken artifact is shipped.
+    """
+    dist_infos = list(site_packages.glob("*.dist-info"))
+    if not dist_infos:
         raise RuntimeError(
-            f"pip installation failed with exit code {result.returncode}"
+            f"No packages were installed into {site_packages}. Ensure every "
+            f"requirement publishes a {TARGET_PLATFORM} {_ABI_TAG} wheel."
         )
-
-    # Verify pip is actually installed
-    print("🔍 Verifying pip installation...")
-    verify_result = subprocess.run(
-        [str(python_exe), "-m", "pip", "--version"], capture_output=True, text=True
-    )
-
-    if verify_result.returncode != 0:
-        print("❌ pip verification failed!")
-        print(f"   stdout: {verify_result.stdout}")
-        print(f"   stderr: {verify_result.stderr}")
-        raise RuntimeError("pip is not installed correctly")
-
-    print(f"✅ pip installed successfully: {verify_result.stdout.strip()}")
+    print(f"✅ {len(dist_infos)} distributions installed into site-packages")
 
 
 def install_dependencies() -> None:
-    """Install all Python dependencies."""
-    print_step("Installing Dependencies")
+    """Install all runtime dependencies as Windows wheels into the embeddable.
 
-    # Use production requirements (no dev/test dependencies)
+    Uses the *build host's* pip to resolve and unpack ``win_amd64`` wheels into
+    the embeddable's ``Lib\\site-packages`` via ``--target``. With ``--platform``
+    + ``--only-binary=:all:`` pip downloads prebuilt wheels and only unzips them
+    (no compilation, no code execution), so the result matches a native Windows
+    install while remaining host-OS independent. ``pip``/``setuptools``/``wheel``
+    are bundled too, mirroring the historical get-pip based build.
+    """
+    print_step(f"Installing Dependencies ({TARGET_PLATFORM} wheels)")
+
     requirements_file = REPO_ROOT / "requirements.txt"
-    python_exe = PYTHON_DIR / "python.exe"
+    site_packages = PYTHON_DIR / "Lib" / "site-packages"
+    site_packages.mkdir(parents=True, exist_ok=True)
 
-    print(f"📦 Installing from: {requirements_file}")
-    print("   (Production only - no pytest, dev tools, type stubs)")
+    print(f"📦 Source: {requirements_file} (production only)")
+    print(f"🎯 Target: {site_packages}")
+    print(f"🧩 Wheels: platform={TARGET_PLATFORM}, abi={_ABI_TAG}")
+    print("📥 Downloading and unpacking wheels (this may take 1-2 minutes)...")
 
-    # Verify pip is available first
-    print("🔍 Verifying pip is available...")
-    verify_result = subprocess.run(
-        [str(python_exe), "-m", "pip", "--version"], capture_output=True, text=True
-    )
+    cmd = [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--no-cache-dir",
+        "--target",
+        str(site_packages),
+        "--platform",
+        TARGET_PLATFORM,
+        "--python-version",
+        _PY_MAJOR_MINOR,
+        "--implementation",
+        "cp",
+        "--abi",
+        _ABI_TAG,
+        "--only-binary=:all:",
+        # Windows compiles its own .pyc on first run; skip host compilation to
+        # avoid any cross-version bytecode mismatch.
+        "--no-compile",
+        "--upgrade",
+        # Bundle the packaging trio for parity with the old get-pip build; some
+        # libraries still import pkg_resources at runtime. These are pure-Python
+        # (none-any) wheels and install cleanly under the Windows target.
+        "pip",
+        "setuptools",
+        "wheel",
+        "-r",
+        str(requirements_file),
+    ]
 
-    if verify_result.returncode != 0:
-        print("❌ pip is not available!")
-        print(f"   stdout: {verify_result.stdout}")
-        print(f"   stderr: {verify_result.stderr}")
-        raise RuntimeError("pip is not installed - cannot install dependencies")
-
-    print(f"✅ pip is available: {verify_result.stdout.strip()}")
-
-    # Install dependencies with progress output
-    print("📦 Installing packages (this may take 2-3 minutes)...")
-    result = subprocess.run(
-        [
-            str(python_exe),
-            "-m",
-            "pip",
-            "install",
-            "-r",
-            str(requirements_file),
-            "--no-warn-script-location",
-        ],
-        capture_output=True,
-        text=True,
-    )
+    result = subprocess.run(cmd, capture_output=True, text=True)
 
     if result.returncode != 0:
         print(result.stdout)
-        print(f"❌ Dependency installation failed with exit code {result.returncode}")
         if result.stderr:
-            print(f"⚠️  Warnings:\n{result.stderr}")
-        raise RuntimeError(f"Failed to install dependencies from {requirements_file}")
+            print(f"⚠️  Errors:\n{result.stderr}")
+        raise RuntimeError(
+            "Failed to install Windows dependencies. Ensure every pinned "
+            f"requirement publishes a {TARGET_PLATFORM} {_ABI_TAG} wheel."
+        )
 
+    _verify_site_packages(site_packages)
     print("✅ Dependencies installed successfully")
 
 
@@ -582,7 +603,7 @@ def main(version: Optional[str] = None):
         # Build steps
         download_python_embeddable()
         extract_python_embeddable()
-        install_pip()
+        enable_site_packages()
         install_dependencies()
         copy_application()
         create_env_file()

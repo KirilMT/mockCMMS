@@ -4,6 +4,10 @@
 **Last Updated:** February 2026
 **Priority:** High
 
+> [!NOTE]
+> This document is the **design & rationale** (source of truth). Implementation is tracked in
+> GitHub issue [#126 — Implement Dockerized visual regression testing](https://github.tesla.com/mntc-biw/mockCMMS/issues/126).
+
 ## Problem Statement
 
 Visual regression tests (snapshots) inherently depend on the rendering engine of the operating system. Fonts, anti-aliasing, and pixel rounding differ significantly between:
@@ -32,7 +36,7 @@ To ensure consistency, visual tests should ALWAYS run in the arguably "same" com
     - Snapshots are generated/compared against the Linux baseline.
 
 3.  **CI/CD (Strict, Native Linux):**
-    - GitHub Actions runs on `ubuntu-latest`.
+    - GitHub Actions runs on `self-hosted`.
     - It matches the Docker container environment.
     - Tolerance is set to strict (e.g., 1%).
 

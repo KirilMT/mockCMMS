@@ -15,7 +15,7 @@ permissions:
 jobs:
   auto-format:
     if: github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
       - name: Guardrail - allow manifest-only PRs from same repository
@@ -115,6 +115,12 @@ jobs:
 
       - name: Commit and push formatting updates
         if: steps.guardrail.outputs.safe == 'true'
+        env:
+          # Pass the (attacker-controllable) branch name through the environment
+          # so it can never be interpolated into the script body. Under
+          # pull_request_target this step has write access, so a crafted PR
+          # head ref must not reach the shell directly.
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           if [[ -z "$(git status --porcelain)" ]]; then
             echo "No formatting changes detected."
@@ -126,4 +132,4 @@ jobs:
             "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "style(ci): auto-format after dependency update"
-          git push origin "HEAD:${{ github.event.pull_request.head.ref }}"
+          git push origin "HEAD:${HEAD_REF}"

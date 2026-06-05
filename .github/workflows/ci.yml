@@ -7,10 +7,20 @@ name: CI Pipeline
   pull_request:
     branches: [main, develop]
 
+# Strict NEW-CODE coverage gate (our self-hosted "Codecov" replacement).
+# Applies to BOTH backend (coverage.xml) and frontend (lcov.info) changed lines.
+# This is the single tunable for the new-code threshold; the project standard is
+# that any line added/changed in a PR must be covered by tests at this level.
+# It is enforced per-language (diff-cover --fail-under) and summarized in a PR
+# comment by the coverage-report job. Total-coverage floors (backend 85% via
+# `coverage report`, frontend 80% via package.json) are separate and unchanged.
+env:
+  NEW_CODE_COVERAGE_MIN: "95"
+
 jobs:
   python-tests:
     name: Python Backend Tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +36,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
+
+      # Node is required for the prettier docs check below. GitHub-hosted
+      # runners ship Node ambiently; self-hosted runners do not, so set it up
+      # explicitly. npm ci installs the pinned prettier (+ plugins) so the
+      # check matches scripts/validate_code.py exactly instead of an
+      # npx-fetched latest version.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install Node dependencies
+        run: npm ci
 
       - name: Check import sorting with isort
         run: |
@@ -105,29 +129,41 @@ jobs:
           # This mirrors validate_code.py Step 10.
           coverage report --fail-under=85
 
-      - name: Check diff coverage (new code >= 92%)
+      - name: Check diff coverage (new backend code)
         run: |
-          # Enforce 92% coverage on NEW code (matches validate_code.py).
-          # Uses comprehensive coverage.xml so ANY changed .py file
-          # in the branch is validated.
+          # Enforce strict coverage on NEW backend code (matches
+          # validate_code.py). Uses comprehensive coverage.xml so ANY changed
+          # .py file in the branch is validated. The full text report is teed to
+          # a file (pipefail preserves diff-cover's exit code) so the
+          # coverage-report job can surface it in the PR comment even when this
+          # gate fails.
+          set -o pipefail
           diff-cover coverage.xml \
             --compare-branch=origin/main \
-            --fail-under=92
+            --fail-under="${NEW_CODE_COVERAGE_MIN}" \
+            | tee coverage-backend-diff.txt
 
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+      # Always upload the backend diff-coverage report (even when the gate above
+      # fails) so the coverage-report job can render it in the PR comment. GHES
+      # only supports the v3 artifact backend.
+      - name: Upload backend diff-coverage report
+        if: always()
+        uses: actions/upload-artifact@v3
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          file: ./coverage.xml
-          flags: backend
-          name: backend-coverage
-          fail_ci_if_error: false
+          name: coverage-backend-diff
+          path: coverage-backend-diff.txt
+          retention-days: 7
+          if-no-files-found: ignore
 
   jest-tests:
     name: Jest Unit Tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history so diff-cover can compare new frontend code against
+          # origin/main (mirrors the python-tests checkout).
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -146,43 +182,80 @@ jobs:
           npm test -- --coverage --coverageReporters=text \
             --coverageReporters=lcov
 
-      - name: Upload Jest coverage
-        uses: codecov/codecov-action@v4
+      # diff-cover (a Python tool) computes new-code coverage for the frontend
+      # from Jest's lcov.info. Self-hosted runners do not ship Python ambiently,
+      # so set it up and install diff-cover explicitly. The pin matches
+      # requirements-dev.txt so local and CI behave identically.
+      - name: Set up Python for diff coverage
+        uses: actions/setup-python@v5
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage/lcov.info
-          flags: frontend-unit
-          name: jest-coverage
-          fail_ci_if_error: false
+          python-version: "3.12"
+
+      - name: Install diff-cover
+        run: python -m pip install "diff-cover>=9.7.2"
+
+      - name: Check diff coverage (new frontend code)
+        run: |
+          # Enforce the SAME strict new-code threshold as the backend, now for
+          # JavaScript. diff-cover reads Jest's repo-relative lcov paths and
+          # compares against origin/main. When a PR changes no JS, diff-cover
+          # reports "No lines ..." and exits 0, so non-frontend PRs are not
+          # penalized. The report is teed (pipefail preserves the exit code) for
+          # the PR comment.
+          set -o pipefail
+          diff-cover coverage/lcov.info \
+            --compare-branch=origin/main \
+            --fail-under="${NEW_CODE_COVERAGE_MIN}" \
+            | tee coverage-frontend-diff.txt
+
+      - name: Upload frontend diff-coverage report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: coverage-frontend-diff
+          path: coverage-frontend-diff.txt
+          retention-days: 7
+          if-no-files-found: ignore
 
   playwright-tests:
     name: Playwright E2E Tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    # Run inside the official Playwright image, which ships Chromium together
+    # with all required OS libraries (libnspr4, libnss3, libatk, ...). The
+    # self-hosted host lacks those libraries and we cannot install them from a
+    # workflow step (no passwordless sudo), so the container provides them with
+    # zero host setup. The image tag MUST match the @playwright/test version in
+    # package.json (currently ^1.59.1); bump both together on upgrades.
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
+      # Node 20 + npm are already provided by the Playwright image, so no
+      # setup-node step is needed here. Python is not in the image and the
+      # E2E web server needs it, so set it up explicitly.
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install Python dependencies
+        # Use `python -m pip` (not bare `pip`): inside the container the
+        # setup-python `pip` console-script shim is not on PATH, but the
+        # module entry point always is.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install -r requirements.txt
 
       - name: Install Node dependencies
         run: npm ci
 
       - name: Install Playwright Browsers
-        run: npx playwright install chromium --with-deps
+        # The container already bundles browsers + OS deps; this only ensures
+        # the browser revision matches the npm-installed @playwright/test
+        # (no-op when they already agree). OS libraries are present, so no
+        # --with-deps / sudo is needed.
+        run: npx playwright install chromium
 
       - name: Run Playwright E2E tests
         run: npx playwright test --project=chromium
@@ -190,8 +263,10 @@ jobs:
           CI: true
           E2E_TEST: true
 
+      # GHES does not support the v2 artifact backend (upload-artifact@v4);
+      # it requires v3, which uses the legacy artifact API available on GHES.
       - name: Upload Playwright Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v3
         if: always()
         with:
           name: playwright-report
@@ -199,9 +274,134 @@ jobs:
           retention-days: 7
 
       - name: Upload Test Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v3
         if: failure()
         with:
           name: test-results
           path: test-results/
           retention-days: 7
+
+      # This job runs in a container as root, so everything it writes into the
+      # shared runner work dir (mounted at /__w) is root-owned. On persistent
+      # self-hosted runners, later non-container jobs check out as the
+      # unprivileged runner user and cannot delete root-owned files (no
+      # passwordless sudo), which breaks their checkout with EACCES. Restore
+      # ownership to whoever owns the work root so any subsequent job that
+      # lands on this runner stays healthy. Runs even on failure/cancel.
+      - name: Restore work dir ownership for host jobs
+        if: always()
+        run: |
+          owner="$(stat -c '%u:%g' /__w)"
+          chown -R "${owner}" /__w
+
+  # Self-hosted, GHES-native replacement for Codecov's PR comment. It does NOT
+  # gate the build (the strict new-code gates live in python-tests and
+  # jest-tests, the required checks); it only renders the diff-coverage reports
+  # those jobs produced into one sticky PR comment so reviewers can see which
+  # new lines lack tests. Runs on PRs even when the test jobs failed
+  # (if: always()) so the report is visible on failure too.
+  coverage-report:
+    name: New-Code Coverage Report
+    runs-on: self-hosted
+    needs: [python-tests, jest-tests]
+    if: always() && github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Download coverage reports
+        # No `name:` => download every artifact from this run. The frontend and
+        # backend report artifacts may be absent if a job failed before coverage
+        # ran; the comment step handles that gracefully. v3 is required on GHES.
+        uses: actions/download-artifact@v3
+        with:
+          path: coverage-reports
+
+      - name: Post or update new-code coverage comment
+        uses: actions/github-script@v7
+        env:
+          NEW_CODE_COVERAGE_MIN: ${{ env.NEW_CODE_COVERAGE_MIN }}
+        with:
+          script: |
+            const fs = require('fs');
+            const MARKER = '<!-- new-code-coverage-report -->';
+            const threshold = process.env.NEW_CODE_COVERAGE_MIN || '95';
+
+            // Read a teed diff-cover report, if the artifact was produced.
+            const readReport = (p) => {
+              try {
+                return fs.readFileSync(p, 'utf8').trim();
+              } catch (e) {
+                return null;
+              }
+            };
+
+            // diff-cover prints "Coverage: NN%" for changed lines, or
+            // "No lines with coverage information in this diff." when a PR
+            // touches none of that language. Derive a short status line.
+            const summarize = (label, report) => {
+              if (!report) {
+                return `**${label}:** _no report (a check failed before ` +
+                  `coverage ran, or the language was not built)._`;
+              }
+              if (/No lines with coverage information/i.test(report)) {
+                return `**${label}:** no new ${label.toLowerCase()} lines in ` +
+                  `this PR — nothing to cover. ✅`;
+              }
+              const m = report.match(/Coverage:\s+([\d.]+)%/);
+              if (!m) {
+                return `**${label}:** report attached below.`;
+              }
+              const pct = parseFloat(m[1]);
+              const ok = pct >= parseFloat(threshold);
+              return `**${label}:** ${pct}% of new lines covered ` +
+                `(required ≥ ${threshold}%) ${ok ? '✅' : '❌'}`;
+            };
+
+            const backend = readReport(
+              'coverage-reports/coverage-backend-diff/coverage-backend-diff.txt');
+            const frontend = readReport(
+              'coverage-reports/coverage-frontend-diff/coverage-frontend-diff.txt');
+
+            const block = (label, report) => {
+              if (!report) return '';
+              return `\n<details><summary>${label} diff-coverage report` +
+                `</summary>\n\n\`\`\`\n${report}\n\`\`\`\n</details>\n`;
+            };
+
+            const body = [
+              MARKER,
+              '## 🧪 New-Code Coverage',
+              '',
+              `Every line added or changed in this PR must be covered by ` +
+                `tests at **≥ ${threshold}%** (backend and frontend alike). ` +
+                `The pass/fail gate is enforced by the **Python Backend ` +
+                `Tests** and **Jest Unit Tests** checks; this comment is the ` +
+                `report.`,
+              '',
+              summarize('Backend', backend),
+              '',
+              summarize('Frontend', frontend),
+              block('Backend', backend),
+              block('Frontend', frontend),
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.body && c.body.includes(MARKER));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: existing.id, body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number, body,
+              });
+            }

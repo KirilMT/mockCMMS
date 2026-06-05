@@ -15,28 +15,53 @@ permissions:
 jobs:
   main:
     name: Validate PR Title
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
-      - uses: amannn/action-semantic-pull-request@v5
+      # Self-contained Conventional Commits PR-title check.
+      #
+      # Replaces amannn/action-semantic-pull-request, which cannot be
+      # resolved on this GitHub Enterprise Server (it lives on GitHub.com).
+      # This pure-shell step needs NO external action and validates the
+      # same rules the old action enforced:
+      #   - allowed types match the commit-msg hook
+      #   - scope is optional (requireScope: false) and its content is
+      #     unrestricted, exactly like the old action (so multi-scopes such
+      #     as "feat(api,ui): ..." are accepted)
+      #   - an optional "!" breaking-change marker is allowed
+      #   - the subject must not start with an uppercase letter
+      #     (subjectPattern: ^(?![A-Z]).+$)
+      - name: Validate PR title (Conventional Commits)
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          # Types allowed (matching commit-msg hook)
-          types: |
-            feat
-            fix
-            chore
-            refactor
-            perf
-            revert
-            docs
-            test
-            style
-            build
-            ci
-          requireScope: false
-          # Subject part should not start with an uppercase letter
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: |
-            The subject part of the PR title should not start with
-            an uppercase letter.
+          # Pass the title through the environment so an attacker-controlled
+          # PR title can never be interpolated into the script body.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+
+          types="feat|fix|chore|refactor|perf|revert|docs|test|style|build|ci"
+          # type, optional (scope: any non-")" content), optional !, ": ",
+          # then the subject. The scope content is intentionally unrestricted
+          # to match amannn/action-semantic-pull-request, which placed no
+          # character limits on the scope.
+          pattern="^(${types})(\([^)]+\))?(!)?: (.+)$"
+
+          echo "Validating PR title: '${PR_TITLE}'"
+
+          if [[ ! "${PR_TITLE}" =~ ${pattern} ]]; then
+            echo "::error::PR title does not follow Conventional Commits."
+            echo "Expected: <type>(<optional scope>): <subject>"
+            echo "Allowed types: ${types//|/, }"
+            echo "Example: fix(ui): resolve overflow in MO modal"
+            exit 1
+          fi
+
+          subject="${BASH_REMATCH[4]}"
+          if [[ "${subject}" =~ ^[A-Z] ]]; then
+            msg="The subject part of the PR title should not"
+            msg="${msg} start with an uppercase letter."
+            echo "::error::${msg}"
+            exit 1
+          fi
+
+          echo "PR title is valid."

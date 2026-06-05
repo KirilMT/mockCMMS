@@ -20,7 +20,13 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    # Driven by the official release-please npm CLI (the same engine the
+    # googleapis/release-please-action wraps) instead of the action itself,
+    # because this GitHub Enterprise Server cannot resolve actions hosted on
+    # GitHub.com. The CLI is pointed at the Enterprise REST/GraphQL endpoints
+    # via github.api_url / github.graphql_url, so it behaves identically here.
+    #
     # NOTE: Do NOT guard this job on the commit message (e.g. skipping when
     # it contains "auto-format (Release Please)"). Squash-merging a release
     # PR folds every squashed commit subject into the merge commit BODY, so
@@ -33,22 +39,24 @@ jobs:
     # Expose the release outputs so the build-portable job can decide whether a
     # release was actually cut and which tag/version to attach the artifact to.
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
+      release_created: ${{ steps.outputs.outputs.release_created }}
+      tag_name: ${{ steps.outputs.outputs.tag_name }}
+      version: ${{ steps.outputs.outputs.version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # The default GITHUB_TOKEN cannot trigger other workflows, so a release PR
       # opened with it never starts the CI Pipeline and its required checks stay
       # "Expected" forever (merge blocked). A GitHub App installation token does
-      # trigger CI natively (real pull_request event, Codecov included) AND
-      # keeps the PR authored by the App (a bot), so a human code owner can
-      # still approve it (you cannot approve your own PR, which a personal PAT
-      # would cause). The step is skipped and the workflow falls back to
-      # GITHUB_TOKEN until the App is configured, so releases never break in the
-      # meantime (set repo variable RELEASE_PLEASE_APP_CLIENT_ID + secret
+      # trigger CI natively (a real pull_request event) AND keeps the PR
+      # authored by the App (a bot), so a human code owner can still approve it
+      # (you cannot approve your own PR, which a personal PAT would cause). The
+      # step is skipped and the workflow falls back to GITHUB_TOKEN until the
+      # App is configured, so releases never break in the meantime (set repo
+      # variable RELEASE_PLEASE_APP_CLIENT_ID + secret
       # RELEASE_PLEASE_APP_PRIVATE_KEY to enable it).
       - name: Generate release-please token (GitHub App)
         id: app-token
@@ -58,22 +66,112 @@ jobs:
           client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
 
-      - uses: googleapis/release-please-action@v4
-        id: release
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-      - name: Checkout Release PR branch (if present)
-        if: ${{ steps.release.outputs.pr }}
+          node-version: "20"
+
+      # Read the version currently recorded on the target branch and whether its
+      # tag already exists. Comparing this against the post-run tag state is how
+      # we reconstruct the action's `release_created` output from the CLI (which
+      # does not emit structured outputs of its own).
+      - name: Read release version and pre-run tag state
+        id: pre
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./.release-please-manifest.json')['.']")"
+          TAG="v${VERSION}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" \
+            >/dev/null 2>&1; then
+            EXISTED=true
+          else
+            EXISTED=false
+          fi
+          {
+            echo "version=${VERSION}"
+            echo "tag_name=${TAG}"
+            echo "tag_existed=${EXISTED}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Manifest version ${VERSION}; tag ${TAG} existed: ${EXISTED}"
+
+      # Tag + create the GitHub Release for a merged release PR (if any).
+      - name: release-please — create GitHub release
+        shell: bash
+        env:
+          RP_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: >-
+          npx --yes release-please@16 github-release
+          --token="${RP_TOKEN}"
+          --repo-url="${{ github.repository }}"
+          --api-url="${{ github.api_url }}"
+          --graphql-url="${{ github.graphql_url }}"
+          --config-file=release-please-config.json
+          --manifest-file=.release-please-manifest.json
+
+      # Reconstruct the action outputs the downstream job relies on.
+      - name: Compute release outputs
+        id: outputs
+        shell: bash
+        env:
+          TAG: ${{ steps.pre.outputs.tag_name }}
+          VERSION: ${{ steps.pre.outputs.version }}
+          TAG_EXISTED: ${{ steps.pre.outputs.tag_existed }}
+        run: |
+          set -euo pipefail
+          # A release was cut in THIS run only if the version tag did not exist
+          # beforehand but does now (created by the github-release step above).
+          if [ "${TAG_EXISTED}" = "false" ] && \
+            git ls-remote --exit-code --tags origin "refs/tags/${TAG}" \
+              >/dev/null 2>&1; then
+            RELEASE_CREATED=true
+          else
+            RELEASE_CREATED=false
+          fi
+          {
+            echo "release_created=${RELEASE_CREATED}"
+            echo "tag_name=${TAG}"
+            echo "version=${VERSION}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "release_created=${RELEASE_CREATED} tag=${TAG} ver=${VERSION}"
+
+      # Open or update the release PR for the next release.
+      - name: release-please — create/update release PR
+        shell: bash
+        env:
+          RP_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: >-
+          npx --yes release-please@16 release-pr
+          --token="${RP_TOKEN}"
+          --repo-url="${{ github.repository }}"
+          --api-url="${{ github.api_url }}"
+          --graphql-url="${{ github.graphql_url }}"
+          --config-file=release-please-config.json
+          --manifest-file=.release-please-manifest.json
+
+      # release-please names the release PR branch deterministically, so we can
+      # detect it without parsing any action output.
+      - name: Detect release PR branch
+        id: rp-branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="release-please--branches--${{ github.ref_name }}"
+          if git ls-remote --exit-code --heads origin "refs/heads/${BRANCH}" \
+            >/dev/null 2>&1; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+          echo "branch=${BRANCH}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out release PR branch (if present)
+        if: ${{ steps.rp-branch.outputs.exists == 'true' }}
         uses: actions/checkout@v4
         with:
-          # checkout the PR branch created by release-please so we can
-          # apply formatting fixes there
-          ref: >-
-            refs/heads/${{
-            fromJson(steps.release.outputs.pr).headBranchName
-            }}
+          # Check out the release PR branch created by release-please so we can
+          # apply formatting fixes there.
+          ref: ${{ steps.rp-branch.outputs.branch }}
           fetch-depth: 0
           persist-credentials: true
           # Push the auto-format commit with the same App token so the PR HEAD
@@ -82,24 +180,23 @@ jobs:
           token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
       - name: Format release artifacts
-        if: ${{ steps.release.outputs.pr }}
+        if: ${{ steps.rp-branch.outputs.exists == 'true' }}
+        shell: bash
         run: |
-          TARGET_BRANCH="${{
-            fromJson(steps.release.outputs.pr).headBranchName
-          }}"
-
-          # Fast execution: only npm is required to run Prettier
+          set -euo pipefail
+          # Fast execution: only npm is required to run Prettier.
           npm ci --silent
 
-          # Ensure CHANGELOG.md is formatted explicitly by Prettier
+          # Ensure CHANGELOG.md is formatted explicitly by Prettier.
           node_modules/.bin/prettier --write CHANGELOG.md || true
 
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "github-actions[bot]@users.noreply.github.com"
           git add -A || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore: auto-format (Release Please)" || true
-            git push origin "HEAD:${TARGET_BRANCH}"
+            git commit -m "chore: auto-format (Release Please)"
+            git push origin "HEAD:${{ steps.rp-branch.outputs.branch }}"
           else
             echo "No formatting changes to commit."
           fi
@@ -111,9 +208,13 @@ jobs:
     name: Build & attach portable distribution
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
-    # The portable distribution bundles the Windows Python embeddable package
-    # and a .bat launcher, so it must be built on Windows.
-    runs-on: windows-latest
+    # The portable distribution targets Windows, but scripts/build_portable.py
+    # assembles it host-OS independently: it downloads the Windows embeddable
+    # package and unpacks win_amd64 wheels into it (pip only unzips prebuilt
+    # wheels, never compiling/executing), so it builds correctly on the Linux
+    # self-hosted runner. This GHES has no GitHub-hosted runners, so a hosted
+    # windows-latest would never start.
+    runs-on: self-hosted
     permissions:
       contents: write
     steps:
@@ -129,19 +230,64 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.release-please.outputs.version }}
-          # Enable Python UTF-8 mode so emoji progress output and any
-          # subprocess text decoding work on the Windows runner's cp1252
-          # console (otherwise the build crashes with UnicodeEncodeError).
+          # Force UTF-8 so the builder's emoji progress output never crashes on
+          # a runner with a minimal/non-UTF-8 locale.
           PYTHONUTF8: "1"
-        run: python scripts/build_portable.py --version "${VERSION}"
+        run: |
+          set -euo pipefail
+          # A modern pip is required for cross-platform wheel resolution
+          # (--platform/--abi/--only-binary with --target).
+          python -m pip install --upgrade pip
+          python scripts/build_portable.py --version "${VERSION}"
 
+      # Upload via github-script (octokit) rather than the gh CLI: gh is not
+      # guaranteed to be installed on a self-hosted runner, whereas JS actions
+      # always run (the runner injects Node) and octokit auto-targets this
+      # GHES instance's API. Mirrors `gh release upload --clobber`.
       - name: Attach portable distribution to the release
-        shell: bash
+        uses: actions/github-script@v7
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
           VERSION: ${{ needs.release-please.outputs.version }}
-        run: >-
-          gh release upload "${TAG}"
-          "dist/mockCMMS-portable-v${VERSION}.zip"
-          --clobber
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            const assetName = `mockCMMS-portable-v${process.env.VERSION}.zip`;
+            const filePath = `dist/${assetName}`;
+
+            if (!fs.existsSync(filePath)) {
+              throw new Error(`Portable artifact not found at ${filePath}`);
+            }
+
+            const release = await github.rest.repos.getReleaseByTag({
+              owner, repo, tag,
+            });
+            const releaseId = release.data.id;
+
+            // Clobber: delete any existing asset with the same name first.
+            const assets = await github.paginate(
+              github.rest.repos.listReleaseAssets,
+              { owner, repo, release_id: releaseId, per_page: 100 },
+            );
+            for (const asset of assets) {
+              if (asset.name === assetName) {
+                await github.rest.repos.deleteReleaseAsset({
+                  owner, repo, asset_id: asset.id,
+                });
+              }
+            }
+
+            const data = fs.readFileSync(filePath);
+            await github.rest.repos.uploadReleaseAsset({
+              owner, repo, release_id: releaseId, name: assetName, data,
+              headers: {
+                'content-type': 'application/zip',
+                'content-length': data.length,
+              },
+            });
+            core.info(
+              `Uploaded ${assetName} (${data.length} bytes) to ${tag}`,
+            );
