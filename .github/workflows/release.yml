@@ -48,6 +48,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       # The default GITHUB_TOKEN cannot trigger other workflows, so a release PR
       # opened with it never starts the CI Pipeline and its required checks stay
       # "Expected" forever (merge blocked). A GitHub App installation token does
@@ -58,18 +63,24 @@ jobs:
       # App is configured, so releases never break in the meantime (set repo
       # variable RELEASE_PLEASE_APP_CLIENT_ID + secret
       # RELEASE_PLEASE_APP_PRIVATE_KEY to enable it).
+      #
+      # The token is minted by a self-contained Node script instead of
+      # actions/create-github-app-token: that action lives on GitHub.com and
+      # cannot be resolved on this Enterprise Server. Crucially, the runner
+      # downloads EVERY referenced action at job setup regardless of `if:`, so
+      # even this (normally skipped) step would otherwise fail the whole job at
+      # "Prepare all required actions". The script uses only Node built-ins, so
+      # there is nothing to resolve. Node comes from the setup-node step above.
       - name: Generate release-please token (GitHub App)
         id: app-token
         if: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID != '' }}
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
+        shell: bash
+        env:
+          GH_API_URL: ${{ github.api_url }}
+          APP_CLIENT_ID: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/scripts/generate-app-token.mjs
 
       # Read the version currently recorded on the target branch and whether its
       # tag already exists. Comparing this against the post-run tag state is how
