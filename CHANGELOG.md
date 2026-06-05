@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0](https://github.com/mntc-biw/mockCMMS/compare/v2.8.3...v2.9.0) (2026-06-05)
+
+### ✨ Features
+
+- **setup:** zero-touch Supabase locking for developer onboarding ([#3](https://github.com/mntc-biw/mockCMMS/issues/3)) ([036d4c4](https://github.com/mntc-biw/mockCMMS/commit/036d4c4eaca97504c14808532630c268b4e338a1))
+
+### 🐛 Bug Fixes
+
+- **ci:** mint release-please App token without GitHub.com action ([#135](https://github.com/mntc-biw/mockCMMS/issues/135)) ([30b9499](https://github.com/mntc-biw/mockCMMS/commit/30b94996987b86fc67b4b700efe9ed03ddbd2742))
+- **ci:** pass GraphQL root URL to release-please on Enterprise Server ([#137](https://github.com/mntc-biw/mockCMMS/issues/137)) ([a64f0c5](https://github.com/mntc-biw/mockCMMS/commit/a64f0c5619d9b7c1bb459e8439b5bc18f416a982))
+- **ci:** point CODEOWNERS at Tesla GHE username ([#1](https://github.com/mntc-biw/mockCMMS/issues/1)) ([b2dd227](https://github.com/mntc-biw/mockCMMS/commit/b2dd2279f36683967fde6f5f2cc0a242923c9914))
+- **ci:** use numeric App ID as JWT issuer for release-please token ([#136](https://github.com/mntc-biw/mockCMMS/issues/136)) ([6836a71](https://github.com/mntc-biw/mockCMMS/commit/6836a71404004d6242d216c14934f7edae657e31))
+- **scripts:** resolve djlint via venv executable on Windows ([#2](https://github.com/mntc-biw/mockCMMS/issues/2)) ([ad0e961](https://github.com/mntc-biw/mockCMMS/commit/ad0e9616043b3a2c6306a1cb9e0844a0b6ebd30f))
+- **setup-dev:** harden npm install, Playwright, and .env parsing ([#4](https://github.com/mntc-biw/mockCMMS/issues/4)) ([0f3a9e4](https://github.com/mntc-biw/mockCMMS/commit/0f3a9e46a25f738bcf7bcdf418d5db0b78ffcdb3))
+
 ## [2.8.3](https://github.com/KirilMT/mockCMMS/compare/v2.8.2...v2.8.3) (2026-06-03)
 
 ### 🐛 Bug Fixes
