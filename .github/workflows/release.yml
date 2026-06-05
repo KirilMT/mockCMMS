@@ -112,16 +112,24 @@ jobs:
           echo "Manifest version ${VERSION}; tag ${TAG} existed: ${EXISTED}"
 
       # Tag + create the GitHub Release for a merged release PR (if any).
+      #
+      # GRAPHQL_URL strips the trailing "/graphql": release-please appends
+      # "/graphql" to --graphql-url itself (its default is the root
+      # "https://api.github.com", not the full endpoint). Passing the complete
+      # github.graphql_url unmodified yields ".../api/graphql/graphql" -> 404 on
+      # this Enterprise Server. The REST --api-url is used as-is (no suffix
+      # appended), so it keeps github.api_url verbatim.
       - name: release-please — create GitHub release
         shell: bash
         env:
           RP_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GRAPHQL_URL: ${{ github.graphql_url }}
         run: >-
           npx --yes release-please@16 github-release
           --token="${RP_TOKEN}"
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
-          --graphql-url="${{ github.graphql_url }}"
+          --graphql-url="${GRAPHQL_URL%/graphql}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 
@@ -151,17 +159,20 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           echo "release_created=${RELEASE_CREATED} tag=${TAG} ver=${VERSION}"
 
-      # Open or update the release PR for the next release.
+      # Open or update the release PR for the next release. GRAPHQL_URL drops
+      # the trailing "/graphql" for the same reason as the github-release step
+      # above (release-please re-appends "/graphql" to --graphql-url).
       - name: release-please — create/update release PR
         shell: bash
         env:
           RP_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GRAPHQL_URL: ${{ github.graphql_url }}
         run: >-
           npx --yes release-please@16 release-pr
           --token="${RP_TOKEN}"
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
-          --graphql-url="${{ github.graphql_url }}"
+          --graphql-url="${GRAPHQL_URL%/graphql}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 
