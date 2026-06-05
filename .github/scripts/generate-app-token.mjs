@@ -10,7 +10,11 @@
 //
 // Required environment:
 //   GH_API_URL       e.g. https://github.example.com/api/v3 (github.api_url)
-//   APP_CLIENT_ID    the GitHub App client id (JWT issuer)
+//   APP_ID           the GitHub App JWT issuer. On GitHub Enterprise Server the
+//                    issuer claim MUST be the App's NUMERIC App ID; a client id
+//                    is rejected ("'iss' must be an Integer"). A non-numeric
+//                    value (e.g. a github.com client id) is sent as-is so the
+//                    script also works on GitHub.com.
 //   APP_PRIVATE_KEY  the GitHub App private key (PEM)
 //   REPO             owner/repo (github.repository)
 //   GITHUB_OUTPUT    file the runner reads step outputs from
@@ -28,17 +32,22 @@ function fail(message) {
 }
 
 const apiUrl = process.env.GH_API_URL;
-const clientId = process.env.APP_CLIENT_ID;
+const appId = process.env.APP_ID;
 const privateKey = process.env.APP_PRIVATE_KEY;
 const repo = process.env.REPO;
 const outFile = process.env.GITHUB_OUTPUT;
 
-if (!apiUrl || !clientId || !privateKey || !repo || !outFile) {
+if (!apiUrl || !appId || !privateKey || !repo || !outFile) {
   fail(
-    "Missing required env (GH_API_URL, APP_CLIENT_ID, APP_PRIVATE_KEY, " +
-      "REPO, GITHUB_OUTPUT).",
+    "Missing required env (GH_API_URL, APP_ID, APP_PRIVATE_KEY, REPO, " +
+      "GITHUB_OUTPUT).",
   );
 }
+
+// GitHub Enterprise Server requires an integer issuer; a purely numeric App ID
+// is emitted as a JSON number. Any other value (e.g. a github.com client id) is
+// kept as a string so the same script works on GitHub.com too.
+const issuer = /^\d+$/.test(appId.trim()) ? Number(appId.trim()) : appId;
 
 const [owner, name] = repo.split("/");
 if (!owner || !name) {
@@ -57,7 +66,7 @@ function buildJwt() {
   const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   // Backdate 60s for clock skew; 9-minute lifetime (GitHub's max is 10).
   const payload = base64url(
-    JSON.stringify({ iat: now - 60, exp: now + 540, iss: clientId }),
+    JSON.stringify({ iat: now - 60, exp: now + 540, iss: issuer }),
   );
   const signingInput = `${header}.${payload}`;
   const signature = crypto
