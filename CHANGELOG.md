@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.1](https://github.com/mntc-biw/mockCMMS/compare/v2.9.0...v2.9.1) (2026-06-06)
+
+### 🐛 Bug Fixes
+
+- **ci:** harden release workflow for GitHub Enterprise Server ([#139](https://github.com/mntc-biw/mockCMMS/issues/139)) ([a3617ea](https://github.com/mntc-biw/mockCMMS/commit/a3617ea5dcc2d86f260764e888c1fcbb2da6638d))
+
 ## [2.9.0](https://github.com/mntc-biw/mockCMMS/compare/v2.8.3...v2.9.0) (2026-06-05)
 
 ### ✨ Features
