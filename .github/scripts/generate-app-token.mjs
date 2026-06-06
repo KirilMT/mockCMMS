@@ -1,4 +1,4 @@
-// Self-contained GitHub App installation-token generator.
+// Self-contained, BEST-EFFORT GitHub App installation-token generator.
 //
 // Replaces actions/create-github-app-token, which lives on GitHub.com and
 // cannot be resolved on this GitHub Enterprise Server (its mere presence in a
@@ -8,13 +8,22 @@
 // installation for this repository, and exchanges the JWT for an installation
 // access token — exactly what the action does internally.
 //
+// BULLETPROOF CONTRACT: the App token is an OPTIONAL enhancement (it lets the
+// release PR trigger CI and be bot-authored). It must NEVER break the release.
+// Therefore this script ALWAYS exits 0: on any problem (misconfiguration, a
+// non-numeric App ID, an API/network error, ...) it prints a loud ::warning::
+// and exits WITHOUT setting the `token` output, so the workflow's
+// `steps.app-token.outputs.token || secrets.GITHUB_TOKEN` falls back to
+// GITHUB_TOKEN and the release proceeds.
+//
 // Required environment:
 //   GH_API_URL       e.g. https://github.example.com/api/v3 (github.api_url)
 //   APP_ID           the GitHub App JWT issuer. On GitHub Enterprise Server the
-//                    issuer claim MUST be the App's NUMERIC App ID; a client id
-//                    is rejected ("'iss' must be an Integer"). A non-numeric
-//                    value (e.g. a github.com client id) is sent as-is so the
-//                    script also works on GitHub.com.
+//                    issuer claim MUST be the App's NUMERIC App ID (a client id
+//                    such as "Iv1.…" is rejected: "'iss' must be an Integer").
+//                    The numeric App ID is on the App's settings page
+//                    (Developer settings -> GitHub Apps -> App ID). A
+//                    non-numeric value is accepted only on GitHub.com.
 //   APP_PRIVATE_KEY  the GitHub App private key (PEM)
 //   REPO             owner/repo (github.repository)
 //   GITHUB_OUTPUT    file the runner reads step outputs from
@@ -26,33 +35,54 @@ import fs from "node:fs";
 import https from "node:https";
 import { URL } from "node:url";
 
-function fail(message) {
-  console.error(`::error::${message}`);
-  process.exit(1);
+// Print a warning and exit SUCCESSFULLY without a token. The caller falls back
+// to GITHUB_TOKEN, so the release is never blocked by this optional step.
+function fallback(message) {
+  console.log(`::warning::App token skipped: ${message}`);
+  console.log("Falling back to GITHUB_TOKEN.");
+  process.exit(0);
 }
 
 const apiUrl = process.env.GH_API_URL;
-const appId = process.env.APP_ID;
+const appId = (process.env.APP_ID || "").trim();
 const privateKey = process.env.APP_PRIVATE_KEY;
 const repo = process.env.REPO;
 const outFile = process.env.GITHUB_OUTPUT;
 
 if (!apiUrl || !appId || !privateKey || !repo || !outFile) {
-  fail(
-    "Missing required env (GH_API_URL, APP_ID, APP_PRIVATE_KEY, REPO, " +
+  fallback(
+    "missing required env (GH_API_URL, APP_ID, APP_PRIVATE_KEY, REPO, " +
       "GITHUB_OUTPUT).",
   );
 }
 
-// GitHub Enterprise Server requires an integer issuer; a purely numeric App ID
-// is emitted as a JSON number. Any other value (e.g. a github.com client id) is
-// kept as a string so the same script works on GitHub.com too.
-const issuer = /^\d+$/.test(appId.trim()) ? Number(appId.trim()) : appId;
-
 const [owner, name] = repo.split("/");
 if (!owner || !name) {
-  fail(`REPO must be in 'owner/repo' form, got '${repo}'.`);
+  fallback(`REPO must be in 'owner/repo' form, got '${repo}'.`);
 }
+
+let apiHost;
+try {
+  apiHost = new URL(apiUrl).hostname;
+} catch {
+  fallback(`GH_API_URL is not a valid URL: '${apiUrl}'.`);
+}
+const isGitHubDotCom = /(^|\.)api\.github\.com$/i.test(apiHost);
+const isNumericId = /^\d+$/.test(appId);
+
+// On GitHub Enterprise Server the JWT issuer MUST be the numeric App ID. Catch a
+// client id (or any non-numeric value) up front with an actionable message
+// instead of letting the API return a cryptic 401. A numeric id is emitted as a
+// JSON number; a client id is allowed only on GitHub.com (kept as a string).
+if (!isNumericId && !isGitHubDotCom) {
+  fallback(
+    `RELEASE_PLEASE_APP_ID must be the App's NUMERIC App ID on GitHub ` +
+      `Enterprise Server, but got "${appId}", which looks like a client id. ` +
+      `Use the numeric App ID from the App's settings page (Developer ` +
+      `settings -> GitHub Apps -> App ID).`,
+  );
+}
+const issuer = isNumericId ? Number(appId) : appId;
 
 const base64url = (input) =>
   Buffer.from(input)
@@ -138,7 +168,7 @@ async function main() {
     jwt,
   );
   if (!installation.id) {
-    fail("Could not resolve a GitHub App installation for this repository.");
+    fallback("could not resolve a GitHub App installation for this repository.");
   }
 
   const tokenResponse = await request(
@@ -149,7 +179,7 @@ async function main() {
   );
   const token = tokenResponse.token;
   if (!token) {
-    fail("Installation access-token response did not include a token.");
+    fallback("installation access-token response did not include a token.");
   }
 
   // Mask before the value can appear anywhere in logs, then export it.
@@ -158,4 +188,4 @@ async function main() {
   console.log("Generated GitHub App installation token.");
 }
 
-main().catch((error) => fail(error.message));
+main().catch((error) => fallback(error.message));

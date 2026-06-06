@@ -269,8 +269,10 @@ jobs:
 
       # Upload via github-script (octokit) rather than the gh CLI: gh is not
       # guaranteed to be installed on a self-hosted runner, whereas JS actions
-      # always run (the runner injects Node) and octokit auto-targets this
-      # GHES instance's API. Mirrors `gh release upload --clobber`.
+      # always run (the runner injects Node). octokit auto-targets this GHES
+      # instance's API for REST calls; the binary asset upload additionally
+      # uses the release's upload_url (see below) to hit the correct GHES upload
+      # host. Mirrors `gh release upload --clobber`.
       - name: Attach portable distribution to the release
         uses: actions/github-script@v7
         env:
@@ -308,8 +310,17 @@ jobs:
             }
 
             const data = fs.readFileSync(filePath);
-            await github.rest.repos.uploadReleaseAsset({
-              owner, repo, release_id: releaseId, name: assetName, data,
+            // Upload to the host the API itself advertises via the release's
+            // upload_url. octokit's repos.uploadReleaseAsset hardcodes
+            // uploads.github.com, which does not exist on this Enterprise
+            // Server and rejects the GHES token ("401 Bad credentials").
+            // upload_url is a URI template ("...assets{?name,label}"); octokit
+            // substitutes the `name` parameter.
+            await github.request({
+              method: 'POST',
+              url: release.data.upload_url,
+              name: assetName,
+              data,
               headers: {
                 'content-type': 'application/zip',
                 'content-length': data.length,
