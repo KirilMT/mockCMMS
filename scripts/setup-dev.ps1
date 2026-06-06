@@ -185,98 +185,253 @@ if (-not (Check-Node)) {
     }
 }
 
-# Step 2: Check for GitHub CLI
-Write-Host "`n[Dev Step 2/6] Checking GitHub CLI..." -ForegroundColor Yellow
+# Step 2: GitHub CLI (gh) - install AND authenticate.
+# gh is a hard dependency for developers and AI agents (PRs, issues, project
+# board, CI inspection), so this step is fully automated and self-healing:
+#   1. Install robustly  (winget -> direct MSI download fallback).
+#   2. Make 'gh' usable in THIS session (no terminal restart required).
+#   3. Authenticate every host this repo uses (github.tesla.com + github.com),
+#      derived from the git remotes so it adapts automatically.
+#      - Non-interactive (AI agent / CI): use a token from env or .env.
+#      - Interactive (developer): launch the browser login flow (popup).
+#   4. Wire git to use gh credentials via 'gh auth setup-git'.
+Write-Host "`n[Dev Step 2/6] Setting up GitHub CLI (gh) - install + auth..." -ForegroundColor Yellow
 
-function Check-GitHubCLI {
-    # First check if gh command is available
-    if (Get-Command gh -ErrorAction SilentlyContinue) {
-        $v = gh --version 2>&1 | Select-Object -First 1
-        if ($v -match "gh version (\S+)") {
-            Write-Host "   Found: " -NoNewline -ForegroundColor White
-            Write-Host "gh $($Matches[1])" -NoNewline -ForegroundColor White
+# Common per-machine and per-user install locations for gh.exe.
+$ghKnownPaths = @(
+    "C:\Program Files\GitHub CLI\gh.exe",
+    "C:\Program Files (x86)\GitHub CLI\gh.exe",
+    "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe"
+)
+
+function Add-DirToPath {
+    # Add a directory to the current session PATH and persist it to the user
+    # PATH so future shells see it too. Idempotent and non-fatal.
+    param([Parameter(Mandatory = $true)][string]$Dir)
+    if ([string]::IsNullOrWhiteSpace($Dir)) { return }
+    if ($env:Path -notlike "*$Dir*") { $env:Path = "$Dir;$env:Path" }
+    try {
+        $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+        if ($userPath -notlike "*$Dir*") {
+            [System.Environment]::SetEnvironmentVariable("Path", "$Dir;$userPath", "User")
+        }
+    }
+    catch {
+        Write-Warning "   Could not persist '$Dir' to user PATH (added to current session only)."
+    }
+}
+
+function Resolve-GhExe {
+    # Return a usable path to gh.exe (and fix PATH if found in a known location),
+    # or $null when gh is not installed.
+    $cmd = Get-Command gh -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($p in $ghKnownPaths) {
+        if (Test-Path $p) {
+            Add-DirToPath (Split-Path -Parent $p)
+            return $p
+        }
+    }
+    return $null
+}
+
+function Install-GitHubCli {
+    # Install gh via winget, falling back to a direct MSI download from the
+    # official cli/cli GitHub release when winget is missing or fails. Returns
+    # the gh path on success, otherwise $null.
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "   Installing via winget (GitHub.cli)..." -ForegroundColor Gray
+        $startTime = Get-Date
+        $proc = Start-Process -FilePath "winget" -ArgumentList "install -e --id GitHub.cli --silent --accept-package-agreements --accept-source-agreements" -NoNewWindow -PassThru -Wait
+        $duration = (Get-Date) - $startTime
+        if ($proc.ExitCode -eq 0) {
+            Write-Host "   gh installed via winget (took $([int]$duration.TotalSeconds)s)" -ForegroundColor Green
+            Refresh-EnvPath
+            $gh = Resolve-GhExe
+            if ($gh) { return $gh }
+        }
+        Write-Warning "   winget install unavailable/failed (exit $($proc.ExitCode)); trying direct MSI download..."
+    }
+    else {
+        Write-Warning "   winget not available; trying direct MSI download..."
+    }
+
+    try {
+        Write-Host "   Fetching latest gh release (MSI) from GitHub..." -ForegroundColor Gray
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/cli/cli/releases/latest" `
+            -Headers @{ "User-Agent" = "mockCMMS-setup-dev" } -ErrorAction Stop
+        $arch = if ([Environment]::Is64BitOperatingSystem) { "amd64" } else { "386" }
+        $asset = $rel.assets | Where-Object { $_.name -like "*windows_$arch.msi" } | Select-Object -First 1
+        if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -like "*windows*.msi" } | Select-Object -First 1 }
+        if (-not $asset) {
+            Write-Warning "   No Windows MSI asset found on latest gh release."
+            return $null
+        }
+        $msi = Join-Path $env:TEMP $asset.name
+        Write-Host "   Downloading $($asset.name) ($($rel.tag_name))..." -ForegroundColor Gray
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $msi `
+            -Headers @{ "User-Agent" = "mockCMMS-setup-dev" } -ErrorAction Stop
+        Write-Host "   Installing $($asset.name) (msiexec, silent)..." -ForegroundColor Gray
+        $mp = Start-Process -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /quiet /norestart" -NoNewWindow -PassThru -Wait
+        Remove-Item $msi -Force -ErrorAction SilentlyContinue
+        if ($mp.ExitCode -eq 0) {
+            Refresh-EnvPath
+            return (Resolve-GhExe)
+        }
+        Write-Warning "   msiexec returned exit code $($mp.ExitCode)."
+    }
+    catch {
+        Write-Warning "   MSI fallback failed: $_"
+    }
+    return $null
+}
+
+function Get-SetupDevGitHubHosts {
+    # Derive the set of GitHub hosts this repo talks to from its git remotes
+    # (e.g. github.tesla.com from 'origin', github.com from a fork remote), so
+    # auth adapts automatically instead of hardcoding a single host. Falls back
+    # to github.com when no remotes are configured.
+    $list = New-Object System.Collections.Generic.List[string]
+    foreach ($line in @(git remote -v 2>$null)) {
+        $h = $null
+        if ($line -match 'https?://(?:[^@/]+@)?([^/:]+)') { $h = $Matches[1] }
+        elseif ($line -match '@([^:/]+):') { $h = $Matches[1] }
+        if ($h -and -not $list.Contains($h)) { $list.Add($h) }
+    }
+    if ($list.Count -eq 0) { $list.Add("github.com") }
+    return $list
+}
+
+function Get-SetupDevGhToken {
+    # Resolve a non-interactive auth token for a host from environment variables
+    # first, then the project's .env. github.com uses GH_TOKEN/GITHUB_TOKEN;
+    # enterprise hosts use GH_ENTERPRISE_TOKEN/GITHUB_ENTERPRISE_TOKEN (gh's own
+    # conventions). Returns $null when none is configured.
+    param([Parameter(Mandatory = $true)][string]$GitHubHost)
+    $candidates = if ($GitHubHost -ieq "github.com") {
+        @("GH_TOKEN", "GITHUB_TOKEN")
+    }
+    else {
+        @("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+    }
+    foreach ($name in $candidates) {
+        $val = [System.Environment]::GetEnvironmentVariable($name)
+        if ($val -and $val.Trim() -ne "") { return $val.Trim() }
+    }
+    $envPath = Join-Path $projectRoot ".env"
+    if (Test-Path $envPath) {
+        foreach ($name in $candidates) {
+            $pattern = '^\s*' + [regex]::Escape($name) + '\s*=\s*(.*)$'
+            foreach ($line in (Get-Content $envPath)) {
+                if ($line -match $pattern) {
+                    $v = $Matches[1].Trim().Trim('"').Trim("'")
+                    if ($v -ne "") { return $v }
+                }
+            }
+        }
+    }
+    return $null
+}
+
+function Test-SetupDevInteractive {
+    # True only when a human is driving the shell. AI agents (CURSOR_AGENT) and
+    # CI must never trigger the blocking browser flow, so they are treated as
+    # non-interactive and rely on a token instead.
+    if ($env:CI -eq "true" -or $env:CI -eq "1") { return $false }
+    if ($env:GITHUB_ACTIONS -eq "true") { return $false }
+    if ($null -ne $env:CURSOR_AGENT -and $env:CURSOR_AGENT -ne "") { return $false }
+    try { return [Environment]::UserInteractive } catch { return $false }
+}
+
+function Invoke-SetupDevGhAuth {
+    # Ensure gh is authenticated to a single host and that git is wired to use
+    # gh credentials. Returns $true when the host ends up authenticated.
+    param(
+        [Parameter(Mandatory = $true)][string]$GhExe,
+        [Parameter(Mandatory = $true)][string]$GitHubHost
+    )
+
+    & $GhExe auth status --hostname $GitHubHost 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "   Already authenticated to " -NoNewline -ForegroundColor White
+        Write-Host "$GitHubHost" -NoNewline -ForegroundColor Magenta
+        Write-Host " OK" -ForegroundColor Green
+        & $GhExe auth setup-git --hostname $GitHubHost 2>&1 | Out-Null
+        return $true
+    }
+
+    # Non-interactive path: token from env/.env (AI agents, CI, headless).
+    $token = Get-SetupDevGhToken -GitHubHost $GitHubHost
+    if ($token) {
+        Write-Host "   Authenticating to $GitHubHost via token (non-interactive)..." -ForegroundColor Gray
+        $token | & $GhExe auth login --hostname $GitHubHost --git-protocol https --with-token 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & $GhExe auth setup-git --hostname $GitHubHost 2>&1 | Out-Null
+            Write-Host "   Authenticated to " -NoNewline -ForegroundColor White
+            Write-Host "$GitHubHost" -NoNewline -ForegroundColor Magenta
+            Write-Host " OK (token)" -ForegroundColor Green
+            return $true
+        }
+        Write-Warning "   Token login failed for $GitHubHost (token invalid or missing scopes)."
+    }
+
+    # Interactive path: developer at a real console -> browser login popup.
+    if (Test-SetupDevInteractive) {
+        Write-Host "   Launching browser login for " -NoNewline -ForegroundColor White
+        Write-Host "$GitHubHost" -ForegroundColor Magenta
+        Write-Host "   A one-time code will be shown - follow the prompts to finish." -ForegroundColor Gray
+        & $GhExe auth login --hostname $GitHubHost --git-protocol https --web --scopes "repo,read:org,workflow,gist,project"
+        & $GhExe auth status --hostname $GitHubHost 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & $GhExe auth setup-git --hostname $GitHubHost 2>&1 | Out-Null
+            Write-Host "   Authenticated to " -NoNewline -ForegroundColor White
+            Write-Host "$GitHubHost" -NoNewline -ForegroundColor Magenta
             Write-Host " OK" -ForegroundColor Green
             return $true
         }
+        Write-Warning "   Interactive login did not complete for $GitHubHost."
+        return $false
     }
 
-    # Check common installation location
-    $ghPath = "C:\Program Files\GitHub CLI\gh.exe"
-    if (Test-Path $ghPath) {
-        Write-Host "   Found GitHub CLI at: $ghPath" -ForegroundColor Yellow
-        $ghDir = Split-Path -Parent $ghPath
-
-        # Add to current session PATH
-        $env:Path = "$ghDir;$env:Path"
-
-        # Add to system PATH permanently
-        try {
-            $currentPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
-            if ($currentPath -notlike "*$ghDir*") {
-                $newPath = "$ghDir;$currentPath"
-                [System.Environment]::SetEnvironmentVariable("Path", $newPath, "User")
-                Write-Host "   Added to system PATH " -NoNewline -ForegroundColor White
-                Write-Host "OK" -ForegroundColor Green
-            }
-            else {
-                Write-Host "   Already in system PATH " -NoNewline -ForegroundColor White
-                Write-Host "OK" -ForegroundColor Green
-            }
-        }
-        catch {
-            Write-Warning "   Could not add to system PATH (may require admin rights). Added to current session only."
-        }
-
-        # Re-check if command works now
-        if (Get-Command gh -ErrorAction SilentlyContinue) {
-            $v = gh --version 2>&1 | Select-Object -First 1
-            if ($v -match "gh version (\S+)") {
-                Write-Host "   Version: " -NoNewline -ForegroundColor White
-                Write-Host "gh $($Matches[1])" -ForegroundColor Green
-                return $true
-            }
-        }
+    # Non-interactive with no token: do NOT hang. Report exactly how to fix it.
+    Write-Warning "   Not authenticated to $GitHubHost and running non-interactively."
+    Write-Host "   To enable gh for this host, either:" -ForegroundColor Yellow
+    Write-Host "     - Run interactively: gh auth login --hostname $GitHubHost --web" -ForegroundColor Gray
+    if ($GitHubHost -ieq "github.com") {
+        Write-Host "     - Or set GH_TOKEN / GITHUB_TOKEN (env or .env) and re-run setup-dev." -ForegroundColor Gray
     }
-
+    else {
+        Write-Host "     - Or set GH_ENTERPRISE_TOKEN (env or .env) and re-run setup-dev." -ForegroundColor Gray
+    }
     return $false
 }
 
-if (-not (Check-GitHubCLI)) {
-    Write-Warning "   GitHub CLI not found. Attempting automatic installation via winget..."
+# --- Orchestration: install, then authenticate every host the repo uses. -----
+$ghExe = Resolve-GhExe
+if ($ghExe) {
+    $ghVerLine = (& $ghExe --version 2>&1 | Select-Object -First 1)
+    Write-Host "   Found: " -NoNewline -ForegroundColor White
+    Write-Host "$ghVerLine" -NoNewline -ForegroundColor White
+    Write-Host " OK" -ForegroundColor Green
+}
+else {
+    Write-Warning "   GitHub CLI not found. Installing automatically..."
+    $ghExe = Install-GitHubCli
+}
 
-    if (Get-Command winget -ErrorAction SilentlyContinue) {
-        try {
-            Write-Host "   Trying package ID: GitHub.cli..." -ForegroundColor Gray
-
-            # Start installation process
-            $startTime = Get-Date
-            $process = Start-Process -FilePath "winget" -ArgumentList "install -e --id GitHub.cli --silent --accept-package-agreements --accept-source-agreements" -NoNewWindow -PassThru -Wait
-            $duration = (Get-Date) - $startTime
-
-            if ($process.ExitCode -eq 0) {
-                Write-Host "   GitHub CLI installed successfully (took $([int]$duration.TotalSeconds) seconds)" -ForegroundColor Green
-                Refresh-EnvPath
-
-                # Re-check
-                if (-not (Check-GitHubCLI)) {
-                    Write-Warning "   GitHub CLI installed but not found in PATH."
-                    Write-Host "   Please restart your terminal to use 'gh' command." -ForegroundColor Yellow
-                }
-            }
-            else {
-                Write-Warning "   Automatic installation via winget failed."
-                Write-Host "   GitHub CLI is optional but recommended for PR creation." -ForegroundColor Yellow
-                Write-Host "   You can install it later from: https://cli.github.com" -ForegroundColor Gray
-            }
+if (-not $ghExe) {
+    Write-Host "   GitHub CLI could not be installed automatically." -ForegroundColor Red
+    Write-Host "   Install manually from https://cli.github.com then re-run setup-dev." -ForegroundColor Gray
+    $script:ErrorCount++
+}
+else {
+    $ghHosts = Get-SetupDevGitHubHosts
+    Write-Host "   Hosts to authenticate: $($ghHosts -join ', ')" -ForegroundColor Gray
+    foreach ($h in $ghHosts) {
+        if (-not (Invoke-SetupDevGhAuth -GhExe $ghExe -GitHubHost $h)) {
+            # Non-fatal: gh is installed and usable; auth can be finished later.
+            Write-Host "   (gh is installed; $h auth can be completed later.)" -ForegroundColor Yellow
         }
-        catch {
-            Write-Warning "   Automatic installation failed: $_"
-            Write-Host "   GitHub CLI is optional. Install from: https://cli.github.com" -ForegroundColor Gray
-        }
-    }
-    else {
-        Write-Host "   GitHub CLI not found (optional)." -ForegroundColor Gray
-        Write-Host "   Install from: https://cli.github.com" -ForegroundColor Gray
     }
 }
 
