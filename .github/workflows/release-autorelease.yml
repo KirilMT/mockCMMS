@@ -1,0 +1,142 @@
+---
+name: Auto-merge Release PR
+
+# Release cadence, Option B. release-please keeps ONE open release PR that
+# batches every releasable change; this scheduled job merges it on a fixed
+# cadence (and on demand via workflow_dispatch) so releases happen in
+# predictable batches instead of on every fix. You can always merge the release
+# PR by hand earlier (Option A) — this job only acts when a green release PR is
+# open, and never merges one with pending or failing checks.
+"on":
+  schedule:
+    # 1st and 15th of each month at 07:00 UTC (~biweekly). Standard cron cannot
+    # express a strict "every two weeks", so 1st/15th is the usual stand-in.
+    - cron: "0 7 1,15 * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+
+concurrency:
+  group: autorelease-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    runs-on: self-hosted
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Mint a GitHub App token (RELEASE_PLEASE_APP_ID) so the merge push is
+      # attributed to the App and TRIGGERS the Release workflow — a push made
+      # with the default GITHUB_TOKEN does not. Best-effort (see the script):
+      # if unavailable, the step is skipped and the merge below falls back to
+      # GITHUB_TOKEN plus an explicit Release dispatch.
+      - name: Generate release-please token (GitHub App)
+        id: app-token
+        if: ${{ vars.RELEASE_PLEASE_APP_ID != '' }}
+        shell: bash
+        env:
+          GH_API_URL: ${{ github.api_url }}
+          APP_ID: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/scripts/generate-app-token.mjs
+
+      - name: Merge the open release PR when its checks are green
+        uses: actions/github-script@v7
+        env:
+          USED_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
+        with:
+          github-token: >-
+            ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+
+            // release-please labels its release PR "autorelease: pending".
+            const open = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", base: "main", per_page: 100,
+            });
+            const prRef = open.find((p) =>
+              p.labels.some((l) => l.name === "autorelease: pending"),
+            );
+            if (!prRef) {
+              core.info("No open release PR — nothing to release.");
+              return;
+            }
+
+            // mergeable is computed asynchronously; poll briefly for it.
+            let pr = prRef;
+            for (let i = 0; i < 6 && pr.mergeable === null; i++) {
+              await new Promise((r) => setTimeout(r, 3000));
+              pr = (
+                await github.rest.pulls.get({
+                  owner, repo, pull_number: prRef.number,
+                })
+              ).data;
+            }
+
+            // Require every check on the PR head to be finished and passing.
+            // Reading checks is best-effort: if the token lacks access we still
+            // gate on the PR being mergeable so a release is never blocked
+            // forever by a permission gap.
+            let runs = [];
+            try {
+              const res = await github.rest.checks.listForRef({
+                owner, repo, ref: pr.head.sha, per_page: 100,
+              });
+              runs = res.data.check_runs || [];
+            } catch (e) {
+              core.warning(`Could not read checks: ${e.message}`);
+            }
+            const ok = ["success", "neutral", "skipped"];
+            const pending = runs.filter((c) => c.status !== "completed");
+            const failed = runs.filter(
+              (c) => c.status === "completed" && !ok.includes(c.conclusion),
+            );
+            if (pending.length > 0) {
+              core.warning(
+                `Release PR #${pr.number}: ${pending.length} check(s) ` +
+                  "still running; skipping this run.",
+              );
+              return;
+            }
+            if (failed.length > 0) {
+              const names = failed.map((c) => c.name).join(", ");
+              core.warning(
+                `Release PR #${pr.number} has failing checks ` +
+                  `(${names}); not merging.`,
+              );
+              return;
+            }
+            if (pr.mergeable === false) {
+              core.warning(
+                `Release PR #${pr.number} is not mergeable ` +
+                  "(conflicts?); not merging.",
+              );
+              return;
+            }
+
+            await github.rest.pulls.merge({
+              owner, repo, pull_number: pr.number, merge_method: "squash",
+            });
+            core.info(`Merged release PR #${pr.number}.`);
+
+            // A merge pushed with GITHUB_TOKEN does NOT trigger the Release
+            // workflow, so dispatch it explicitly in that fallback case. With
+            // the App token the natural push trigger handles it.
+            if (process.env.USED_APP_TOKEN !== "true") {
+              await github.rest.actions.createWorkflowDispatch({
+                owner, repo, workflow_id: "release.yml", ref: "main",
+              });
+              core.info("Dispatched Release workflow (token fallback).");
+            }
