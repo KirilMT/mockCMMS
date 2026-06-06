@@ -261,7 +261,7 @@ pytest apps/planning/tests/ --collect-only
 - This file is the **canonical action plan** for the Planning module.
 - As tasks are completed, mark them as `[x]` and, if useful, add short notes or links to PRs.
 - New ideas or changes discovered during implementation should be added as new checklist items under the relevant phase.
-- High-level priorities and cross-app impacts should continue to be tracked in `docs/mockCMMS_roadmap.md`.
+- High-level priorities and cross-app impacts are tracked as **GitHub Issues** (label `roadmap`) on the [Project board `mockCMMS Roadmap`](https://github.tesla.com/orgs/mntc-biw/projects/1) — see Skill: `roadmap-tracking`.
 
 ---
 

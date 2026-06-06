@@ -35,7 +35,7 @@ mockCMMS supports a **main application** with dynamically loadable **modular app
 | **[Planning](apps/planning/README.md)**   | Intelligent maintenance planning with custom Gantt charts, shift-based scheduling, and skill-based task assignment | Available |
 | **[Reporting](apps/reporting/README.md)** | Comprehensive reporting and analytics with PDF/Markdown export capabilities                                        | Available |
 
-For planned applications and development timeline, see [Project Roadmap](docs/mockCMMS_roadmap.md). For creating new apps, see [Contributing documentation](.github/CONTRIBUTING.md).
+For planned applications and the development roadmap, see the [Project board](https://github.tesla.com/orgs/mntc-biw/projects/1) (GitHub Issues labelled `roadmap`, grouped by milestone). For creating new apps, see [Contributing documentation](.github/CONTRIBUTING.md).
 
 ## ⚙️ Setup and Installation
 

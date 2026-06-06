@@ -14,7 +14,7 @@ _Updated March 12, 2026_
 - **Update "Last Updated" date** at the top when making any changes
 
 > [!NOTE]
-> For the phased implementation plan, see [`monitoring_roadmap.md`](monitoring_roadmap.md). This document focuses on **what** is being built and **how** it integrates — the roadmap tracks **when** and **who**.
+> For the phased implementation plan, see the **GitHub Project board** (Issues labelled `roadmap` + `component: monitoring`; see Skill: `roadmap-tracking`). This document focuses on **what** is being built and **how** it integrates — the board tracks **when** and **who**.
 
 ---
 
@@ -94,8 +94,8 @@ apps/monitoring/
 │   ├── test_integration.py           # Integration with MOs/Assets
 │   └── test_routes.py                # API endpoint tests
 ├── docs/
-│   ├── monitoring_roadmap.md         # ⭐ Canonical roadmap (copy from root docs/)
-│   ├── monitoring_bug_tracking.md    # App-specific bug tracker
+│   ├── monitoring_concept_and_modular_architecture.md  # ⭐ Design spec (copy from root docs/)
+│   │                                 # Roadmap & bugs: GitHub Issues (labels roadmap / component: monitoring)
 │   └── assets/                       # Screenshots, diagrams
 ├── config/
 │   └── default_layout.json           # Default plant floor layout configuration
@@ -516,8 +516,7 @@ for station in stations:
 
 ## 🔗 Related Documentation
 
-- [Monitoring App Roadmap](monitoring_roadmap.md)
-- [Main mockCMMS Roadmap](../mockCMMS_roadmap.md)
+- [Roadmap & planned work — GitHub Project board](https://github.tesla.com/orgs/mntc-biw/projects/1) (Issues labelled `roadmap` + `component: monitoring`)
 - [Planning App Concept](../../apps/planning/docs/README.md)
 - [Reporting App Concept](../../apps/reporting/README.md)
 

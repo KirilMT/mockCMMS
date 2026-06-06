@@ -9,6 +9,8 @@ _Strategy: Option 3 - Hybrid Approach_
 
 This document outlines the specific implementation tasks for completing Phase 2 using the Hybrid Approach (Option 3). This approach focuses on implementing essential mode-specific planning constraints while deferring SCADA integration and advanced testing.
 
+> **Implementation status (audited June 4, 2026):** The `planning_mode` parameter (`shift_break` vs `weekend`), the 30-minute shift-break window (`max_task_duration` + `_fits_time_window`), weekend PM-frequency filtering (`_filter_weekend_tasks`), and mode-specific priority _ordering_ (`_prioritize_tasks`) are implemented in `apps/planning/src/services/planning_engine.py`. **Outstanding:** strict priority _enforcement_ (rejecting lower-priority tasks while higher-priority tasks remain unassigned) and the dedicated phase-2 mode tests (`test_shift_break_30_minute_window`, `test_shift_break_priority_enforcement`, `test_weekend_pm_frequency_selection`, `test_weekend_no_time_limit`). The ✅ items in "Success Criteria" below reflect the original plan's targets, not all of which are met yet.
+
 ---
 
 ## Implementation Priorities

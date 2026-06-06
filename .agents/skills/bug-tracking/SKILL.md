@@ -5,11 +5,17 @@ description: Use when discovering, reporting, or fixing bugs. Covers the full bu
 
 # Bug Tracking Workflow
 
+> [!IMPORTANT]
+> **GitHub Issues is the source of truth for bug tracking** (since June 4, 2026).
+> File and update bugs as GitHub Issues on
+> [`mntc-biw/mockCMMS`](https://github.tesla.com/mntc-biw/mockCMMS/issues) using the `gh` CLI.
+> The legacy `*bug_tracking.md` files were migrated to GitHub Issues on June 4, 2026 and removed.
+
 ## Use this skill when
 
 - You discover a potential bug during browsing or testing
 - You are fixing a reported bug
-- You need to update bug tracking documentation
+- You need to create or update a bug as a GitHub Issue
 
 ## Do not use this skill when
 
@@ -22,16 +28,16 @@ description: Use when discovering, reporting, or fixing bugs. Covers the full bu
 
 When you observe unexpected behavior:
 
-1. **DO NOT** add it to any bug tracking document immediately.
+1. **DO NOT** create a GitHub Issue immediately.
 2. **ASK the user first** — describe what you observed:
    - What action you were performing
    - What you expected to happen
    - What actually happened
    - Screenshot/evidence if available
-3. **WAIT** for user confirmation before adding to bug tracking.
+3. **WAIT** for user confirmation before filing the issue.
 4. **Assign priority** with user input.
 
-> ⚠️ Adding bugs without user confirmation leads to document pollution.
+> ⚠️ Filing issues without user confirmation leads to tracker pollution.
 
 ## Issue Severity Categorization
 
@@ -44,41 +50,70 @@ When reporting issues, categorize by severity:
 | 🟠 **Medium**   | Style violations, medium complexity (radon CC 10-15), missing docstrings           | Fix when touching the file |
 | 🟢 **Low**      | Minor style issues, low complexity improvements, cosmetic concerns                 | Technical debt backlog     |
 
+## Filing a GitHub Issue
+
+After user confirmation, create the issue with the `gh` CLI. Apply the standardized labels:
+
+| Label group  | Labels                                                                      |
+| ------------ | --------------------------------------------------------------------------- |
+| Priority     | `priority: critical`, `priority: high`, `priority: medium`, `priority: low` |
+| Component    | `component: core`, `component: planning`, `component: reporting`            |
+| Type / state | `bug` (always), `status: partial` (work remaining but partially done)       |
+
+Map severity → priority label using the Severity table above (Critical → `priority: critical`, etc.).
+
+```bash
+gh issue create \
+  --title "Short, specific bug summary" \
+  --label bug --label "priority: high" --label "component: core" \
+  --body-file <path-to-body.md>
+```
+
+A good issue body includes: a clear description, current vs. expected behavior, steps to
+reproduce, affected files, and (if known) a proposed solution.
+
 ## Bug Fix Workflow
 
 1. **Verify** the bug exists — reproduce it (browser test, API call, etc.)
 2. **Apply fix** — make code changes
 3. **Verify fix** — use browser automation or tests to confirm
-4. **Update documentation** — mark as "Fixed" with resolution notes
-5. **Notify user** — request confirmation before marking "Resolved"
+4. **Update the GitHub Issue** — comment with the resolution and the affected files
+5. **Notify user** — request confirmation, then **close** the issue (link the fixing commit/PR)
 
-## Status Transitions
+## Status Transitions (GitHub Issue states)
 
-| From        | To          | Trigger                                     |
-| ----------- | ----------- | ------------------------------------------- |
-| Open        | In Progress | You start working on the bug                |
-| In Progress | Fixed       | Code applied, automated verification passed |
-| Fixed       | ✅ Resolved | **User confirms** fix works                 |
+| State            | Trigger                                        |
+| ---------------- | ---------------------------------------------- |
+| Open             | Issue filed (after user confirmation)          |
+| Open + assignee  | You start working on the bug (assign yourself) |
+| Open (commented) | Code applied + automated verification passed   |
+| Closed           | **User confirms** the fix works                |
 
-**NEVER** mark a bug as "Resolved" without explicit user confirmation.
-"Fixed" = code is applied. "Resolved" = user verified.
+**NEVER** close a bug issue without explicit user confirmation.
+Code applied = comment on the issue. Closed = user verified.
+If a "closed/fixed" bug turns out incomplete, **reopen** the issue rather than filing a duplicate.
 
-## Documentation Rules
+## Where Bugs Live
 
-### File Locations (Modular Structure)
+All bugs are tracked as **GitHub Issues** on
+[`mntc-biw/mockCMMS`](https://github.tesla.com/mntc-biw/mockCMMS/issues). Use the `component:*`
+label (not separate files) to scope a bug to an app:
 
-| Scope              | File                                            |
-| ------------------ | ----------------------------------------------- |
-| Core CMMS bugs     | `docs/bug_tracking.md`                          |
-| Planning app bugs  | `apps/planning/docs/planning_bug_tracking.md`   |
-| Reporting app bugs | `apps/reporting/docs/reporting_bug_tracking.md` |
+| Scope              | Label                  |
+| ------------------ | ---------------------- |
+| Core CMMS bugs     | `component: core`      |
+| Planning app bugs  | `component: planning`  |
+| Reporting app bugs | `component: reporting` |
+
+> [!NOTE]
+> The legacy `*bug_tracking.md` trackers were migrated to GitHub Issues on June 4, 2026 and **removed**
+> from the repo. Full bug history lives in the issues — each issue body records its original Bug ID.
 
 ### Update Rules
 
-- **ALWAYS** update summary counts when changing bug statuses.
-- **NEVER** create duplicate bug IDs — search the document first.
-- **NEVER** add app-specific bugs to `docs/bug_tracking.md` — use the app's own tracker.
-- If referencing an app bug in core docs, use a **link**, not a duplicate entry.
+- **ALWAYS** apply a `priority:*` and a `component:*` label when filing an issue.
+- **NEVER** create a duplicate — search existing issues first: `gh issue list --search "<keywords>" --state all`.
+- Reference related issues with `#<number>`; link, don't duplicate.
 
 ## Safety
 
@@ -86,4 +121,4 @@ When reporting issues, categorize by severity:
 - Don't modify test configurations to hide bugs.
 - If a visual test fails, investigate the code — don't update screenshots.
 
-_Updated June 1, 2026_
+_Updated June 4, 2026_

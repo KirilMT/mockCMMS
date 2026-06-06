@@ -36,28 +36,28 @@ Never read files to "get a feel" for the repo.
 
 ## Step 1 — Map the task to its start-here files
 
-| Task domain                       | Start here first                                                           |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| CI/CD, releases, GitHub Actions   | `.github/workflows/`, `.github/CONTRIBUTING.md`, `.github/GIT_WORKFLOW.md` |
-| Python lint / format / validation | `pyproject.toml`, `scripts/format_code.py`, `scripts/validate_code.py`     |
-| Flask routes / API endpoints      | `src/routes/api.py`, `src/routes/main.py`                                  |
-| Business logic / database         | `src/services/db_utils.py`, `src/services/db_seeding.py`                   |
-| Flask app config / startup        | `src/app.py`, `src/config/`, `run.py`                                      |
-| Frontend JS behaviour             | `src/static/js/` — search for the function                                 |
-| Frontend CSS / layout             | `src/static/css/` — search for the selector                                |
-| Jinja2 templates / HTML           | `src/templates/` — search for the template                                 |
-| Backend test failures             | `tests/backend/<category>/` — match category to test type                  |
-| Frontend test failures            | `tests/frontend/unit/` or `tests/frontend/e2e/`                            |
-| Coverage gaps                     | Run `pytest --cov-report=term-missing` for exact uncovered lines           |
-| Planning app                      | `apps/planning/`                                                           |
-| Reporting app                     | `apps/reporting/`                                                          |
-| Project docs / roadmap            | `docs/mockCMMS_roadmap.md`                                                 |
-| Bug tracking                      | `docs/bug_tracking.md` or the app-specific tracker                         |
-| Dependency / package issues       | `requirements.txt`, `requirements-dev.txt`, `package.json`                 |
-| Pre-commit / git hook issues      | `.pre-commit-config.yaml`, `scripts/hooks/`                                |
-| Environment / feature flags       | `.env`, `.env.example`                                                     |
-| File locking / collab runtime     | Skill: `file-locking`, `scripts/hooks/`                                    |
-| Portable distribution build       | `scripts/build_portable.py`                                                |
+| Task domain                       | Start here first                                                                                                                                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI/CD, releases, GitHub Actions   | `.github/workflows/`, `.github/CONTRIBUTING.md`, `.github/GIT_WORKFLOW.md`                                                                                                                     |
+| Python lint / format / validation | `pyproject.toml`, `scripts/format_code.py`, `scripts/validate_code.py`                                                                                                                         |
+| Flask routes / API endpoints      | `src/routes/api.py`, `src/routes/main.py`                                                                                                                                                      |
+| Business logic / database         | `src/services/db_utils.py`, `src/services/db_seeding.py`                                                                                                                                       |
+| Flask app config / startup        | `src/app.py`, `src/config/`, `run.py`                                                                                                                                                          |
+| Frontend JS behaviour             | `src/static/js/` — search for the function                                                                                                                                                     |
+| Frontend CSS / layout             | `src/static/css/` — search for the selector                                                                                                                                                    |
+| Jinja2 templates / HTML           | `src/templates/` — search for the template                                                                                                                                                     |
+| Backend test failures             | `tests/backend/<category>/` — match category to test type                                                                                                                                      |
+| Frontend test failures            | `tests/frontend/unit/` or `tests/frontend/e2e/`                                                                                                                                                |
+| Coverage gaps                     | Run `pytest --cov-report=term-missing` for exact uncovered lines                                                                                                                               |
+| Planning app                      | `apps/planning/`                                                                                                                                                                               |
+| Reporting app                     | `apps/reporting/`                                                                                                                                                                              |
+| Roadmap / planned work            | **GitHub Issues** (label `roadmap`) + [Project board](https://github.tesla.com/orgs/mntc-biw/projects/1); see Skill: `roadmap-tracking` (legacy `*_roadmap.md` migrated to GitHub and removed) |
+| Bug tracking                      | **GitHub Issues** (`gh issue list`); see Skill: `bug-tracking` (legacy `*bug_tracking.md` were migrated to GitHub and removed)                                                                 |
+| Dependency / package issues       | `requirements.txt`, `requirements-dev.txt`, `package.json`                                                                                                                                     |
+| Pre-commit / git hook issues      | `.pre-commit-config.yaml`, `scripts/hooks/`                                                                                                                                                    |
+| Environment / feature flags       | `.env`, `.env.example`                                                                                                                                                                         |
+| File locking / collab runtime     | Skill: `file-locking`, `scripts/hooks/`                                                                                                                                                        |
+| Portable distribution build       | `scripts/build_portable.py`                                                                                                                                                                    |
 
 For tooling/config questions, confirm the tool's actual behaviour against its official documentation first (see `AGENTS.md` → "Root-Cause Resolution").
 
@@ -100,4 +100,4 @@ Track what you have already read this session. Reuse content already in context 
 | Re-reading a file already read this session             | Content is already in context          |
 | Reading `AGENTS.md` on every subtask                    | Read it once per session at the start  |
 
-_Updated June 1, 2026_
+_Updated June 5, 2026_

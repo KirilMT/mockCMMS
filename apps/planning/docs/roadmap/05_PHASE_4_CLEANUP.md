@@ -108,7 +108,7 @@
     - Add references to new Planning module integration
     - Update installation/setup instructions
     - Update feature list
-  - [ ] 6.4.2. Update the root `README.md` and `docs/mockCMMS_roadmap.md` to reference the Planning module and its status.
+  - [ ] 6.4.2. Update the root `README.md` and the **GitHub Project board** (`roadmap` issues, `component: planning`) to reference the Planning module and its status.
     - Add Planning module to features list
     - Update architecture diagram
     - Link to PLANNING_MODULE_ACTION_PLAN.md

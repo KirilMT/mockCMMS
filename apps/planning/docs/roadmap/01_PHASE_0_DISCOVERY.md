@@ -34,7 +34,7 @@
 
 - [x] 2.4. Update architecture documentation
   - [x] 2.4.1. Add a high-level diagram in `docs/` describing data flow: CMMS tasks → Planning engine → Technician assignments → UI. ✅ **Created:** `docs/planning_data_flow.md`
-  - [x] 2.4.2. Link this plan from `docs/mockCMMS_roadmap.md` under the `planning` section.
+  - [x] 2.4.2. Track this plan via **GitHub Issues** (`roadmap` / `component: planning`) on the Project board — see Skill: `roadmap-tracking`.
 
 - [x] 2.5. **Testing & Validation**
   - [x] 2.5.1. **Peer Review:** Conduct a formal peer review of all architectural documents and data flow diagrams to ensure consensus and identify potential flaws before implementation begins. ✅ **Created:** `docs/phase0_peer_review.md`

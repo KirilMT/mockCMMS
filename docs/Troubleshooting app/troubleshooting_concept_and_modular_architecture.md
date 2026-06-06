@@ -15,9 +15,9 @@ design specification, not a task list.**
 - **Update "Last Updated" date** at the top when making any changes
 
 > [!NOTE]
-> For the phased implementation plan, see
-> [`troubleshooting_roadmap.md`](troubleshooting_roadmap.md). This document focuses on
-> **what** is being built and **how** it integrates — the roadmap tracks **when** and **who**.
+> For the phased implementation plan, see the **GitHub Project board** (Issues labelled
+> `roadmap` + `component: troubleshooting`; see Skill: `roadmap-tracking`). This document focuses
+> on **what** is being built and **how** it integrates — the board tracks **when** and **who**.
 
 ---
 
@@ -93,8 +93,8 @@ apps/troubleshooting/
 ├── config/
 │   └── config.example.json           # Template for local config (committed)
 ├── docs/
-│   ├── troubleshooting_roadmap.md    # ⭐ Canonical app roadmap (copy from docs/)
-│   ├── troubleshooting_bug_tracking.md  # App-level bug tracker
+│   ├── troubleshooting_concept_and_modular_architecture.md  # ⭐ Design spec (copy from docs/)
+│   │                                 # Roadmap & bugs: GitHub Issues (labels roadmap / component: troubleshooting)
 │   └── roadmap/                      # Detailed phase documents (created during impl.)
 │       ├── 01_PHASE_0_DISCOVERY.md
 │       ├── 02_PHASE_1_SCAFFOLDING.md

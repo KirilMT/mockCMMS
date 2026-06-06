@@ -237,29 +237,32 @@ Or just run: `python scripts/format_code.py`
 
 ## Key Boundaries (DO NOT TOUCH)
 
-| Item                                                                                                    | Rule                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `tests/frontend/e2e/__screenshots__/`                                                                   | **SACRED.** Never update unless you intentionally modified UI/CSS. Failing visual tests = bug in code, not in screenshots. |
-| `pyproject.toml`, `jest.config.js`, `playwright.config.js`, `pytest.ini`, `.flake8`, `eslint.config.js` | **IMMUTABLE.** Never modify to make tests pass. Fix the code, not the config.                                              |
-| `.github/workflows/`                                                                                    | **IMMUTABLE.** Never modify CI to skip failing checks.                                                                     |
-| `docs/bug_tracking.md`                                                                                  | **ASK user** before adding bugs. Never add without confirmation.                                                           |
-| `test_data/dummy_data.json`                                                                             | Seed data source. Do not remove or restructure without approval.                                                           |
+| Item                                                                                                    | Rule                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `tests/frontend/e2e/__screenshots__/`                                                                   | **SACRED.** Never update unless you intentionally modified UI/CSS. Failing visual tests = bug in code, not in screenshots.    |
+| `pyproject.toml`, `jest.config.js`, `playwright.config.js`, `pytest.ini`, `.flake8`, `eslint.config.js` | **IMMUTABLE.** Never modify to make tests pass. Fix the code, not the config.                                                 |
+| `.github/workflows/`                                                                                    | **IMMUTABLE.** Never modify CI to skip failing checks.                                                                        |
+| Bug tracking (GitHub Issues on `mntc-biw/mockCMMS`)                                                     | **ASK user** before filing bugs. All bugs live in GitHub Issues — the old `*bug_tracking.md` files were migrated and removed. |
+| `test_data/dummy_data.json`                                                                             | Seed data source. Do not remove or restructure without approval.                                                              |
 
 ---
 
 ## Documentation Structure (Modular)
 
-- **Core docs:** `docs/mockCMMS_roadmap.md`, `docs/bug_tracking.md`
-- **App docs:** `apps/<name>/docs/<name>_roadmap.md`, `apps/<name>/docs/<name>_bug_tracking.md`
-- Core docs link to app docs — never duplicate content.
+- **Roadmap / planned work:** **GitHub Issues** (label `roadmap`), grouped by **Milestone** (one per app/track) and visualised on the **Project board** [`mockCMMS Roadmap`](https://github.tesla.com/orgs/mntc-biw/projects/1) (source of truth). See Skill: `roadmap-tracking`.
+- **Bug tracking:** **GitHub Issues** on [`mntc-biw/mockCMMS`](https://github.tesla.com/mntc-biw/mockCMMS/issues) (source of truth). Scope with `component:*` labels. See Skill: `bug-tracking`.
+- **App architecture / design:** `docs/<App> app/*_concept_and_modular_architecture.md` (concept + data model) and `apps/planning/docs/roadmap/` phase docs.
+- **Roadmap history:** the legacy `*_roadmap.md` files were migrated to GitHub Issues on June 4, 2026 and removed; each issue body preserves the full original entry verbatim, and the planned-app acceptance criteria live in the milestone descriptions.
+- **Bug history:** migrated to GitHub Issues on June 4, 2026; the legacy `*bug_tracking.md` files were removed (full history lives in the issues, which record each original Bug ID).
 - Documentation must be clean, current, and concise. Remove outdated content.
 
 ### Living Document Rules
 
-- Mark items as `[x]` when complete — never delete historical entries.
-- Before adding new items, search to avoid duplicates.
-- Update timestamps and status fields when progress changes.
-- Synchronize related docs (e.g., roadmap ↔ bug tracker) when phases complete.
+- Track roadmap progress in **GitHub Issues + the Project board**, not in Markdown — see Skill: `roadmap-tracking`.
+- Mark roadmap/bug work complete by **closing** the issue — never delete historical entries (closed issues are the history).
+- Before adding new items, search existing issues to avoid duplicates.
+- Update issue labels, board **Status**, and `status: partial` as progress changes.
+- Keep concept/architecture docs and planning phase docs current when design decisions change.
 
 ---
 
@@ -390,12 +393,12 @@ See `.github/CONTRIBUTING.md` and `.github/GIT_WORKFLOW.md` for full details.
 
 ## Key References
 
-| Document                   | Purpose                                               |
-| -------------------------- | ----------------------------------------------------- |
-| `.github/CONTRIBUTING.md`  | Contribution process, commit conventions, PR workflow |
-| `.github/GIT_WORKFLOW.md`  | Branching strategy, push vs PR rules                  |
-| `tests/README.md`          | Test suite organization and strategy                  |
-| `docs/mockCMMS_roadmap.md` | Project status and active sprints                     |
+| Document                                                                              | Purpose                                                                  |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `.github/CONTRIBUTING.md`                                                             | Contribution process, commit conventions, PR workflow                    |
+| `.github/GIT_WORKFLOW.md`                                                             | Branching strategy, push vs PR rules                                     |
+| `tests/README.md`                                                                     | Test suite organization and strategy                                     |
+| [Project board `mockCMMS Roadmap`](https://github.tesla.com/orgs/mntc-biw/projects/1) | Roadmap status, planned work, priorities (see Skill: `roadmap-tracking`) |
 
 ---
 
@@ -411,9 +414,10 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 | `testing-workflow`    | Writing tests, debugging coverage, running validation                  |
 | `commit-workflow`     | Staging, reviewing, and committing changes                             |
 | `bug-tracking`        | Discovering, reporting, and fixing bugs                                |
+| `roadmap-tracking`    | Planning/tracking roadmap work via GitHub Issues, Milestones, board    |
 | `new-feature`         | Scaffolding a new feature or modular app                               |
 | `skills-maintenance`  | Creating, updating, or auditing skills in `.agents/skills/`            |
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
 
-_Updated June 1, 2026_
+_Updated June 5, 2026_

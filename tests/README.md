@@ -418,6 +418,6 @@ Use `--category` to override the auto-detected category.
 
 ---
 
-**For detailed test specifications, see:** `docs/comprehensive_testing_plan.md`
+**For quality gates, the audit loop, and how to fix failures, see:** [`docs/quality_and_testing_guide.md`](../docs/quality_and_testing_guide.md)
 
-_Updated June 1, 2026_
+_Updated June 5, 2026_

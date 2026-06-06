@@ -104,8 +104,8 @@ New to the project? Follow this learning path to get up to speed:
 
 ### Step 1: Understand the Big Picture (1-2 hours)
 
-1. Read the **[mockCMMS Roadmap](../docs/mockCMMS_roadmap.md)** to understand the project's vision.
-2. If working on a specific app, read its roadmap in `apps/<app_name>/docs/`.
+1. Browse the **[Project board `mockCMMS Roadmap`](https://github.tesla.com/orgs/mntc-biw/projects/1)** (GitHub Issues labelled `roadmap`, grouped by milestone) to understand the project's vision and planned work.
+2. If working on a specific app, read its concept/architecture doc in `docs/<App> app/` or `apps/<app_name>/docs/`, and filter the board by the `component: <app>` label.
 3. Read this **CONTRIBUTING guide** in its entirety.
 
 ### Step 2: Set Up Your Environment (2-3 hours)
@@ -543,4 +543,4 @@ how small the task. Use the format:
 This helps provide context for future readers and keeps the TODO relevant and
 actionable as the project evolves.
 
-_Updated June 1, 2026_
+_Updated June 5, 2026_

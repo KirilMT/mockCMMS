@@ -65,8 +65,7 @@ apps/<app_name>/
 │       ├── css/
 │       └── js/
 ├── docs/
-│   ├── <app_name>_roadmap.md
-│   └── <app_name>_bug_tracking.md
+│   └── <app_name>_concept_and_modular_architecture.md   # design/data-model (roadmap work → GitHub Issues + board)
 ├── tests/
 ├── config/
 ├── instance/
@@ -80,7 +79,8 @@ apps/<app_name>/
 - Register blueprint conditionally in `src/app.py` (check env var)
 - **NEVER** import `apps/*` at module level in `src/` — use conditional imports inside functions
 - Add app tests to `apps/<app_name>/tests/`
-- Update `docs/mockCMMS_roadmap.md` with a link to the app roadmap
+- Track app roadmap work as **GitHub Issues** (`roadmap` + `component: <app_name>` labels) under a dedicated **Milestone** on the [Project board](https://github.tesla.com/orgs/mntc-biw/projects/1) — see Skill: `roadmap-tracking` (do not create a `*_roadmap.md` file)
+- Track app bugs as **GitHub Issues** with the `component: <app_name>` label (do not create a `*_bug_tracking.md` file)
 
 ### Separation of Concerns
 
@@ -115,7 +115,7 @@ Ensure coverage threshold is met with the new code.
 
 ## Step 5: Document
 
-1. Update relevant roadmap (`docs/mockCMMS_roadmap.md` or `apps/<name>/docs/`)
+1. Update the feature's **GitHub Issue** (status, `status: partial`, board **Status**) and **close** it when done — see Skill: `roadmap-tracking`. Keep concept/architecture docs current for design changes.
 2. Add/update docstrings for all public functions and classes
 3. Create testing guide in `docs/` if the feature affects UI
 
@@ -130,4 +130,4 @@ Follow Skill: `commit-workflow`.
 - CSRF tokens required on all new forms.
 - No hardcoded values — use `.env` for configuration.
 
-_Updated June 1, 2026_
+_Updated June 5, 2026_

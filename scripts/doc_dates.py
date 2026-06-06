@@ -23,14 +23,15 @@ ARCHITECTURE (mirrors the repo's fix-vs-check split):
           merely carry a present, valid marker. No equality with "today" is
           required, so a CI run on a later day never produces a false failure.
 
-The marker keeps its existing location in a document (top for roadmaps and
-bug-trackers, footer elsewhere); ``stamp`` updates the last occurrence and
+The marker keeps its existing location in a document (near the top in some
+docs, footer in most); ``stamp`` updates the last occurrence and
 preserves any trailing editorial note (e.g. ``_Updated June 1, 2026_ (note)``).
 
 The set of persistent docs is the explicit allowlist below: governance files,
-READMEs, agent skills, and living roadmaps/bug-trackers. Generated files
-(``CHANGELOG.md``), historical ``archive/`` snapshots, and one-off/temporal docs
-are intentionally excluded.
+READMEs, and agent skills. Generated files (``CHANGELOG.md``), historical
+``archive/`` snapshots, and one-off/temporal docs are intentionally excluded.
+Roadmap work lives in GitHub Issues/Projects (see Skill: ``roadmap-tracking``),
+not in Markdown.
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ PERSISTENT_DOCS: tuple[str, ...] = (
     ".github/CONTRIBUTING.md",
     ".github/GIT_WORKFLOW.md",
     "tests/README.md",
+    "docs/quality_and_testing_guide.md",
     "apps/planning/README.md",
     "apps/reporting/README.md",
     ".agents/skills/bug-tracking/SKILL.md",
@@ -58,16 +60,10 @@ PERSISTENT_DOCS: tuple[str, ...] = (
     ".agents/skills/file-locking/SKILL.md",
     ".agents/skills/new-feature/SKILL.md",
     ".agents/skills/repo-navigation/SKILL.md",
+    ".agents/skills/roadmap-tracking/SKILL.md",
     ".agents/skills/shell-compatibility/SKILL.md",
     ".agents/skills/skills-maintenance/SKILL.md",
     ".agents/skills/testing-workflow/SKILL.md",
-    "docs/mockCMMS_roadmap.md",
-    "docs/bug_tracking.md",
-    "docs/HOW_TO_UPDATE_ROADMAPS.md",
-    "apps/planning/docs/planning_roadmap.md",
-    "apps/planning/docs/planning_bug_tracking.md",
-    "apps/reporting/docs/reporting_roadmap.md",
-    "apps/reporting/docs/reporting_bug_tracking.md",
 )
 
 _MONTHS = (
