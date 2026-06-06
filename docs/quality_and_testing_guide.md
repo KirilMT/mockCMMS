@@ -20,14 +20,14 @@ exclusions — see `AGENTS.md` → "All-Python-Files Policy".
 
 ## 2. Quality gates (immutable thresholds)
 
-| Gate                                                    | Threshold    | Enforced by                                                    |
-| :------------------------------------------------------ | :----------- | :------------------------------------------------------------- |
-| Backend coverage (total)                                | ≥ 85%        | `coverage report --fail-under=85` (CI + `validate_code.py`)    |
-| Backend coverage (new/changed code)                     | ≥ 92%        | `diff-cover --fail-under=92`                                   |
-| Frontend coverage (branches/functions/lines/statements) | ≥ 80%        | `jest` (`package.json`)                                        |
-| Lint / format / type / security                         | **0 issues** | ruff, flake8, black, isort, docformatter, mypy, bandit, djlint |
+| Gate                                                    | Threshold    | Enforced by                                                                 |
+| :------------------------------------------------------ | :----------- | :-------------------------------------------------------------------------- |
+| Backend coverage (total)                                | ≥ 85%        | `coverage report --fail-under=85` (CI + `validate_code.py` + `codecov.yml`) |
+| Backend coverage (new/changed code)                     | ≥ 95%        | `diff-cover --fail-under=95` (CI + `validate_code.py` + `codecov.yml`)      |
+| Frontend coverage (branches/functions/lines/statements) | ≥ 80%        | `jest` (`package.json`)                                                     |
+| Lint / format / type / security                         | **0 issues** | ruff, flake8, black, isort, docformatter, mypy, bandit, djlint              |
 
-80%/85%/92% are **floors**. If coverage drops, fix it by **adding tests**, never by lowering the
+80%/85%/95% are **floors**. If coverage drops, fix it by **adding tests**, never by lowering the
 threshold or editing the immutable config (`pyproject.toml`, `jest.config.js`, CI workflows).
 
 ## 3. The audit loop (iterative, 5 steps)
@@ -90,4 +90,4 @@ Useful background when auditing the modular apps:
 
 ---
 
-_Updated June 5, 2026_
+_Updated June 6, 2026_

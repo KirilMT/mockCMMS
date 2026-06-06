@@ -24,6 +24,18 @@ This repository uses an installed **collab** file-locking runtime to prevent mer
 
 **Rule: Never edit a file without verifying it is either unlocked or already locked by the current developer (the dev using this AI agent).**
 
+### Runtime install
+
+`collab-runtime==0.6.1` is pinned in `requirements-dev.txt` and installed by
+`scripts/setup-dev.ps1` (or `pip install -r requirements-dev.txt`). **Never** install the
+unrelated public `collab` package from PyPI. Verify with:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('collab-runtime'))"
+```
+
+Expected output: `0.6.1`. See README → "Collab runtime (file locking)" for full setup.
+
 ---
 
 ## Step 1: Identify All Files to Change
@@ -119,4 +131,4 @@ collab active
 - [ ] Applied edits only when files were unlocked or already locked by the current developer
 - [ ] Did not run force-release on another developer's lock (forbidden)
 
-_Updated June 1, 2026_
+_Updated June 6, 2026_

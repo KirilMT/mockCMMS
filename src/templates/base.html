@@ -3,9 +3,7 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>
-            {% block title %}Mock CMMS{% endblock %}
-        </title>
+        <title>{% block title %}Mock CMMS{% endblock %}</title>
         <link rel="stylesheet"
               href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" />
         <link rel="stylesheet"
@@ -127,7 +125,8 @@
         <script src="{{ url_for('static', filename='js/advanced-table/table-init.js') }}"></script>
         <!-- Select2 JS -->
         <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-        {% block extra_js %}{% endblock %}
+        {% block extra_js %}
+        {% endblock %}
         {% from "macros.html" import modal %}
         <!-- Delete Confirmation Modal -->
         {{ modal('deleteConfirmModal', 'Confirm Delete', 'Are you sure you want to delete this item?', 'confirmDeleteBtn', 'Delete', 'btn-danger') }}

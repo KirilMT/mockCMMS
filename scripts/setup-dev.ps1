@@ -488,8 +488,23 @@ if (Test-Path "requirements-dev.txt") {
     }
     catch { }
 
-    Write-Host "   Ensuring all dev dependencies are installed and up-to-date..." -ForegroundColor White
-    & $pipPath install --upgrade --upgrade-strategy only-if-needed -r requirements-dev.txt > $null 2>&1
+    Write-Host "   Installing pinned dev dependencies (exact versions) from requirements-dev.txt..." -ForegroundColor White
+    # Enforce EXACT pins. A plain `pip install -r` installs OR downgrades each
+    # package to its pinned version. Never use `--upgrade`/`--upgrade-strategy`
+    # here: that can leave an already-installed NEWER version in place, silently
+    # violating the pin (this is exactly how the toolchain drifted, e.g.
+    # isort 8.0.1 instead of the pinned 5.13.2, and a newer docformatter that
+    # corrupted valid code). Never silence output with `> $null 2>&1`: a partial
+    # or failed install must be visible AND fatal, not swallowed.
+    & $pipPath install -r requirements-dev.txt
+    $devInstallExit = $LASTEXITCODE
+    if ($devInstallExit -ne 0) {
+        Write-Host ""
+        Write-Host "   Dev dependency installation " -NoNewline -ForegroundColor White
+        Write-Host "FAILED (pip exit code $devInstallExit)" -ForegroundColor Red
+        Write-Error "pip install -r requirements-dev.txt failed. Resolve the error above and re-run setup-dev."
+        exit 1
+    }
     # Post-check: detect if supabase got installed by the requirements install
     $postSupabaseFound = $false
     $postSupabaseVersion = ""
@@ -543,53 +558,90 @@ if (Test-Path "requirements-dev.txt") {
         Write-Host " OK" -ForegroundColor Green
         Write-Host "   supabase installed and import OK (version: $postSupabaseVersion)" -ForegroundColor Green
     }
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host ""
-        # Robust check for all required dev tool executables
-        $devTools = @{
-            'conventional-pre-commit.exe' = 'conventional-pre-commit'
-            'pre-commit.exe'              = 'pre-commit'
-            'black.exe'                   = 'black'
-            'isort.exe'                   = 'isort'
-            'docformatter.exe'            = 'docformatter'
-            'flake8.exe'                  = 'flake8'
-            'ruff.exe'                    = 'ruff'
-            'pylint.exe'                  = 'pylint'
-            'mypy.exe'                    = 'mypy'
-            'pytest.exe'                  = 'pytest'
-            'yamllint.exe'                = 'yamllint'
-            'collab.exe'                  = 'collab-runtime'
+    # The pinned install above already `exit 1`s on failure, so reaching this
+    # point means pip reported success. Now VERIFY the result instead of trusting
+    # it — the previous logic only checked that each .exe existed (so a drifted
+    # version like isort 8.0.1 passed) and checked $LASTEXITCODE here AFTER the
+    # intervening `pip show`/supabase calls had already clobbered it.
+    Write-Host ""
+
+    # 1) Confirm every required dev console script is present in the venv.
+    $devTools = @{
+        'conventional-pre-commit.exe' = 'conventional-pre-commit'
+        'pre-commit.exe'              = 'pre-commit'
+        'black.exe'                   = 'black'
+        'isort.exe'                   = 'isort'
+        'docformatter.exe'            = 'docformatter'
+        'flake8.exe'                  = 'flake8'
+        'ruff.exe'                    = 'ruff'
+        'pylint.exe'                  = 'pylint'
+        'mypy.exe'                    = 'mypy'
+        'pytest.exe'                  = 'pytest'
+        'yamllint.exe'                = 'yamllint'
+        'bandit.exe'                  = 'bandit'
+        'coverage.exe'                = 'coverage'
+        'diff-cover.exe'              = 'diff-cover'
+        'djlint.exe'                  = 'djlint'
+        'collab.exe'                  = 'collab-runtime'
+    }
+    $missingTools = @()
+    foreach ($exe in $devTools.Keys) {
+        if (-not (Test-Path ".venv\Scripts\$exe")) { $missingTools += $exe }
+    }
+    if ($missingTools.Count -gt 0) {
+        # Do NOT silently reinstall the latest (bare, unpinned) package as a
+        # workaround — that reintroduces drift. A missing tool after a
+        # successful pinned install is a real failure: stop and report it.
+        Write-Host "   ERROR: required dev tools missing after install: $($missingTools -join ', ')" -ForegroundColor Red
+        Write-Error "Dev toolchain incomplete. Re-run: .\.venv\Scripts\pip.exe install -r requirements-dev.txt"
+        exit 1
+    }
+
+    # 2) Bulletproof pin enforcement: every '==' pin in BOTH requirements files
+    #    must match the INSTALLED version EXACTLY. A newer/older drifted version
+    #    is a failure, not a pass. This is what makes the pins authoritative and
+    #    keeps the local toolchain identical to CI.
+    $frozen = @{}
+    foreach ($line in (& $pipPath freeze 2>$null)) {
+        if ($line -match "^(?<name>[A-Za-z0-9_.\-]+)==(?<ver>.+)$") {
+            $frozen[$Matches['name'].ToLower().Replace('_', '-')] = $Matches['ver'].Trim()
         }
-        $missingTools = @()
-        foreach ($exe in $devTools.Keys) {
-            $exePath = ".venv\Scripts\$exe"
-            if (-not (Test-Path $exePath)) {
-                Write-Host "   $exe missing, attempting to (re)install $($devTools[$exe])..." -ForegroundColor Yellow
-                & $pipPath install --force-reinstall $($devTools[$exe]) > $null 2>&1
-                if (Test-Path $exePath) {
-                    Write-Host "   $exe installed successfully." -ForegroundColor Green
+    }
+    $pinMismatches = @()
+    foreach ($reqFile in @('requirements.txt', 'requirements-dev.txt')) {
+        if (-not (Test-Path $reqFile)) { continue }
+        foreach ($raw in (Get-Content $reqFile)) {
+            $entry = ($raw -split '#', 2)[0].Trim()
+            if ($entry -eq '' -or $entry.StartsWith('-')) { continue }
+            if ($entry -match "^(?<name>[A-Za-z0-9_.\-]+)==(?<ver>[^\s;]+)") {
+                $pname = $Matches['name'].ToLower().Replace('_', '-')
+                $pver = $Matches['ver'].Trim()
+                if (-not $frozen.ContainsKey($pname)) {
+                    $pinMismatches += "$($Matches['name']): pinned $pver but NOT installed"
                 }
-                else {
-                    Write-Host "   WARNING: $exe still missing after install!" -ForegroundColor Red
-                    $missingTools += $exe
+                elseif ($frozen[$pname] -ne $pver) {
+                    $pinMismatches += "$($Matches['name']): installed $($frozen[$pname]) != pinned $pver"
                 }
             }
         }
-        if ($missingTools.Count -eq 0) {
-            Write-Host ""
-            Write-Host "   Python dev dependencies are present and up-to-date " -NoNewline -ForegroundColor White
-            Write-Host "OK" -ForegroundColor Green
-        }
-        else {
-            Write-Host "   WARNING: Some dev tool executables are still missing: $($missingTools -join ', ')" -ForegroundColor Red
-        }
     }
-    else {
-        Write-Host ""
-        Write-Host "   Installation " -NoNewline -ForegroundColor White
-        Write-Host "FAILED" -ForegroundColor Red
-        $script:ErrorCount++
+    if ($pinMismatches.Count -gt 0) {
+        Write-Host "   PIN ENFORCEMENT FAILED — installed versions do not match the pins:" -ForegroundColor Red
+        foreach ($m in $pinMismatches) { Write-Host "     - $m" -ForegroundColor Red }
+        Write-Error "Dependency pins are not satisfied. Re-run: .\.venv\Scripts\pip.exe install -r requirements-dev.txt"
+        exit 1
     }
+
+    # 3) Surface (non-fatal) dependency conflicts.
+    $pipCheckOut = (& $pipPath check 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "   WARNING: pip detected dependency conflicts:" -ForegroundColor Yellow
+        Write-Host $pipCheckOut -ForegroundColor Gray
+    }
+
+    Write-Host ""
+    Write-Host "   Python dev dependencies installed and pin-verified " -NoNewline -ForegroundColor White
+    Write-Host "OK" -ForegroundColor Green
 }
 else {
     Write-Warning "   requirements-dev.txt not found."

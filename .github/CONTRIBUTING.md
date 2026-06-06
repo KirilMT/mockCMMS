@@ -301,7 +301,7 @@ comprehensive test coverage.**
 1. Run the full validation: `python scripts/validate_code.py`.
 2. Ensure all checks pass (lint + test + coverage).
 3. Add tests for new functionality.
-4. Maintain or improve code coverage (≥85% overall, ≥92% on new code).
+4. Maintain or improve code coverage (≥85% overall, ≥95% on new code).
 5. All Python files must be linted, tested, and covered — no exclusions.
 
 **Reference:** See `tests/README.md` for test suite organization and complete
@@ -379,6 +379,11 @@ python scripts/validate_code.py --quick
 ## Collaborative File Locking
 
 This repository uses an installed `collab` file-locking runtime to prevent merge conflicts when multiple contributors work concurrently.
+
+The runtime is pinned as `collab-runtime==0.6.1` in `requirements-dev.txt` and installed via
+`setup-dev.ps1` (or `pip install -r requirements-dev.txt`). **Never** install the unrelated
+public `collab` package from PyPI. To change the version, edit the pin in
+`requirements-dev.txt` — see README → "Collab runtime (file locking)".
 
 ### Workflow (devs and AI agents)
 
@@ -543,4 +548,4 @@ how small the task. Use the format:
 This helps provide context for future readers and keeps the TODO relevant and
 actionable as the project evolves.
 
-_Updated June 5, 2026_
+_Updated June 6, 2026_

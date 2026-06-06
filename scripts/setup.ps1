@@ -285,35 +285,39 @@ else {
 
 # Install core dependencies
 if (Test-Path "requirements.txt") {
-    # Check if Flask is already installed as a proxy for all dependencies
-    $flaskCheck = & $pipPath show Flask 2>$null
+    # ALWAYS run the pinned install. Do NOT short-circuit on a "proxy" package
+    # (e.g. "Flask is present so skip") — that leaves every OTHER dependency
+    # unverified and lets versions drift away from the pins. A plain
+    # `pip install -r` is idempotent: when everything is already satisfied pip
+    # prints "Requirement already satisfied" in a couple of seconds; when a
+    # package drifted or is missing, pip installs/downgrades it to the EXACT
+    # pinned version. This is what makes the pins authoritative.
+    Write-Host "   Installing/enforcing pinned core dependencies from " -NoNewline -ForegroundColor White
+    Write-Host "requirements.txt" -NoNewline -ForegroundColor Magenta
+    Write-Host "..." -ForegroundColor White
+    Write-Host ""
 
-    if ($flaskCheck -match "Name: Flask") {
-        # Dependencies already installed - just verify
-        Write-Host "   Core dependencies already installed " -NoNewline -ForegroundColor White
-        Write-Host "OK" -ForegroundColor Green
-    }
-    else {
-        Write-Host "   Installing core dependencies from " -NoNewline -ForegroundColor White
-        Write-Host "requirements.txt" -NoNewline -ForegroundColor Magenta
-        Write-Host "..." -ForegroundColor White
+    # Show installation progress (visible output — never silence install errors)
+    & $pipPath install -r requirements.txt
+
+    if ($LASTEXITCODE -ne 0) {
         Write-Host ""
+        Write-Host "   Core dependencies installation " -NoNewline -ForegroundColor White
+        Write-Host "FAILED" -ForegroundColor Red
+        Write-Error "pip install -r requirements.txt failed. Check the output above for errors."
+        exit 1
+    }
 
-        # Show installation progress (visible output)
-        & $pipPath install -r requirements.txt
+    Write-Host ""
+    Write-Host "   Core dependencies installed " -NoNewline -ForegroundColor White
+    Write-Host "OK" -ForegroundColor Green
 
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host ""
-            Write-Host "   Core dependencies installed " -NoNewline -ForegroundColor White
-            Write-Host "OK" -ForegroundColor Green
-        }
-        else {
-            Write-Host ""
-            Write-Host "   Core dependencies installation " -NoNewline -ForegroundColor White
-            Write-Host "FAILED" -ForegroundColor Red
-            Write-Error "pip install failed. Check the output above for errors."
-            exit 1
-        }
+    # Surface (non-fatal) dependency conflicts so a broken resolution is visible
+    # instead of silently shipping an inconsistent environment.
+    $pipCheckOut = (& $pipPath check 2>&1) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "   WARNING: pip detected dependency conflicts:" -ForegroundColor Yellow
+        Write-Host $pipCheckOut -ForegroundColor Gray
     }
 }
 else {

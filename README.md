@@ -94,8 +94,8 @@ This script automates the installation of:
 `collab-runtime` is a plain external dev dependency — exactly like `black` or
 `flake8`. It is pinned in `requirements-dev.txt` and installed by
 `pip install -r requirements-dev.txt` (and therefore by `setup-dev.ps1`, which
-runs that install). The current pin is `collab-runtime==0.6.0`
-(matches the [KirilMT/collab `v0.6.0` release](https://github.com/KirilMT/collab/releases/tag/v0.6.0),
+runs that install). The current pin is `collab-runtime==0.6.1`
+(matches the [KirilMT/collab `v0.6.1` release](https://github.com/KirilMT/collab/releases/tag/v0.6.1),
 which also ships the VS Code extension `.vsix`). **To change the version, edit
 the pin in `requirements-dev.txt`** — there are no environment-variable
 overrides and no editable/local-repo install path.

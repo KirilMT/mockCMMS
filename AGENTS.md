@@ -124,6 +124,11 @@ mockCMMS/
 python run.py
 ```
 
+**Collab file locking:** `collab-runtime==0.6.1` in `requirements-dev.txt` (installed by
+`setup-dev.ps1`). Never install the bare `collab` PyPI package — it is an unrelated project
+with no CLI. See README → "Collab runtime (file locking)" for commands, hooks, and
+verification.
+
 **Modular apps** — toggle in `.env`:
 
 ```dotenv
@@ -170,8 +175,8 @@ python scripts/validate_code.py --quick <files> # Rapid check for staged files
 
 ### Coverage Thresholds (IMMUTABLE)
 
-- **Backend (pytest):** ≥85% total (`ci.yml` + `validate_code.py` Step 10 via `coverage report --fail-under=85`)
-- **Backend (diff-cover):** ≥92% on new/changed code (`ci.yml` + `validate_code.py` Step 11)
+- **Backend (pytest):** ≥85% total (`ci.yml` + `validate_code.py` Step 10 via `coverage report --fail-under=85` + `codecov.yml` project status)
+- **Backend (diff-cover):** ≥95% on new/changed code (`ci.yml` + `validate_code.py` Step 11 + `codecov.yml` patch status)
 - **Frontend (jest):** ≥80% branches, functions, lines, statements (`package.json`)
 - 80% is the **floor**. If coverage drops even to 79.9%, it is a failure.
 - Fix by adding tests, not by lowering thresholds.
@@ -420,4 +425,4 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
 
-_Updated June 5, 2026_
+_Updated June 6, 2026_

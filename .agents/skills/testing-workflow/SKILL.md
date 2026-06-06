@@ -214,11 +214,11 @@ const instance = new MyClass();
 
 ### Thresholds (IMMUTABLE)
 
-| Scope         | Tool       | Threshold                                     | Enforced By                           |
-| ------------- | ---------- | --------------------------------------------- | ------------------------------------- |
-| Backend total | pytest     | ≥85%                                          | `ci.yml` + `validate_code.py` Step 10 |
-| Backend diff  | diff-cover | ≥92% on new/changed code                      | `ci.yml` + `validate_code.py` Step 11 |
-| Frontend      | jest       | ≥80% (branches, functions, lines, statements) | `package.json` (`coverageThreshold`)  |
+| Scope         | Tool       | Threshold                                     | Enforced By                                           |
+| ------------- | ---------- | --------------------------------------------- | ----------------------------------------------------- |
+| Backend total | pytest     | ≥85%                                          | `ci.yml` + `validate_code.py` Step 10 + `codecov.yml` |
+| Backend diff  | diff-cover | ≥95% on new/changed code                      | `ci.yml` + `validate_code.py` Step 11 + `codecov.yml` |
+| Frontend      | jest       | ≥80% (branches, functions, lines, statements) | `package.json` (`coverageThreshold`)                  |
 
 **80% is the absolute floor.** 79.9% = FAILURE. Fix by adding tests, never by lowering config.
 
@@ -414,4 +414,4 @@ Example shim (no-op canonical file):
 
 Follow these guidelines when reorganizing tests to keep discovery, CI coverage mapping, and reviewer workflows consistent.
 
-_Updated June 1, 2026_
+_Updated June 6, 2026_

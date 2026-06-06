@@ -18,13 +18,14 @@ mypy==1.19.1
 
 # Testing (ESSENTIAL - Run always)
 # Note: pytest is also in requirements.txt (needed for app testing)
-flask-cors
+# Note: Flask-CORS is pinned in requirements.txt (included here via -r) — do not
+# re-declare it unpinned here, or the pin stops being authoritative.
 pytest==9.0.3
 pytest-cov==6.3.0
 pytest-mock==3.15.1
 pytest-env==1.6.0
-pytest-testmon>=2.2.0   # Smart test selection: only re-runs tests affected by code changes
-diff-cover>=9.7.2
+pytest-testmon==2.2.0   # Smart test selection: only re-runs tests affected by code changes
+diff-cover==10.3.0
 iniconfig==2.3.0
 pandas-stubs==2.2.3.250527
 pluggy==1.6.0
@@ -48,10 +49,10 @@ psutil==5.9.8
 
 # Collab file-locking runtime + CLI. Canonical PyPI name is 'collab-runtime';
 # never install the bare 'collab' name (unrelated PyPI project, ships no CLI).
-collab-runtime==0.6.0
+collab-runtime==0.6.1
 
 # HTML/Template Linting
-djlint>=1.36.4
+djlint==1.39.0
 
 # Mocking API responses
 responses==0.26.0
