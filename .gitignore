@@ -151,6 +151,14 @@ apps/reporting/config/config.json
 *.swo
 *~
 
+# Collab AI-agent attribution hooks (machine-specific; regenerated per machine by
+# `collab install-agent-hooks`, run automatically by setup-dev). These bake in the
+# absolute .venv interpreter path, so a single committed file cannot serve all
+# machines/OSes. The Claude configs (.claude/settings.json, .claude/settings.local.json)
+# are already covered by the `.claude/` rule above. The portable .junie/guidelines.md
+# carries no machine path and is intentionally committed.
+.cursor/hooks.json
+
 # Backup files
 *.bak
 *.backup

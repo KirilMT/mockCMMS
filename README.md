@@ -94,8 +94,8 @@ This script automates the installation of:
 `collab-runtime` is a plain external dev dependency — exactly like `black` or
 `flake8`. It is pinned in `requirements-dev.txt` and installed by
 `pip install -r requirements-dev.txt` (and therefore by `setup-dev.ps1`, which
-runs that install). The current pin is `collab-runtime==0.4.1`
-(matches the [KirilMT/collab `v0.4.1` release](https://github.com/KirilMT/collab/releases/tag/v0.4.1),
+runs that install). The current pin is `collab-runtime==0.6.0`
+(matches the [KirilMT/collab `v0.6.0` release](https://github.com/KirilMT/collab/releases/tag/v0.6.0),
 which also ships the VS Code extension `.vsix`). **To change the version, edit
 the pin in `requirements-dev.txt`** — there are no environment-variable
 overrides and no editable/local-repo install path.
@@ -114,6 +114,40 @@ install locations such as `%LocalAppData%\Programs\Microsoft VS Code\bin\code.cm
 the Command Palette "install shell command" step. Under **Cursor**, it prefers `cursor.cmd`
 from the Cursor install; if that is missing it may use Cursor's bundled `code.cmd` (still
 targets Cursor, not Microsoft VS Code).
+
+#### AI-agent attribution hooks (installed automatically)
+
+`setup-dev.ps1` also runs `collab install-agent-hooks` near the end of setup, so
+**AI-agent attribution works automatically with zero manual steps** beyond a
+one-time IDE window reload. Without this, AI-agent edits are mis-attributed to the
+human background watcher ("Auto-Watch Sync") instead of `origin=agent`.
+
+The command idempotently writes/merges three files using **this repo's `.venv`
+interpreter by absolute path** (never `PATH` / an activated venv):
+
+| File                    | IDE / agent       | Tracked?                                  |
+| ----------------------- | ----------------- | ----------------------------------------- |
+| `.cursor/hooks.json`    | Cursor (+ forks)  | **git-ignored** (machine-specific path)   |
+| `.claude/settings.json` | Claude Code       | **git-ignored** (machine-specific path)   |
+| `.junie/guidelines.md`  | JetBrains / Junie | **committed** (portable, no machine path) |
+
+Notes:
+
+- The `.cursor` / `.claude` configs bake in an absolute, machine-specific
+  interpreter path, so they are **git-ignored and regenerated per machine** by
+  `setup-dev`. A single committed file cannot serve all machines/OSes.
+- The IDE reads hooks only at startup, so a **one-time window reload is required**
+  after the first install (Cursor: _Developer: Reload Window_).
+- The step is **idempotent** (safe to re-run; re-running setup is a no-op for
+  already-current hooks) and **non-fatal** (a failure warns but never aborts
+  setup).
+- Set `COLLAB_SKIP_AGENT_HOOKS=1` before running `setup-dev` to **disable** IDE
+  hook wiring (teams who only want git-based locking). Git locking is unaffected.
+- To repair an unparsable config, run
+  `.\.venv\Scripts\python.exe -m collab install-agent-hooks --force`.
+
+After a reload, an agent edit shows `(agent: cursor)` / `reason: AI agent edit`
+in `collab active` — not `Auto-Watch Sync`.
 
 Common lock commands:
 
@@ -230,4 +264,4 @@ Contributions are welcome! See [Contributing documentation](.github/CONTRIBUTING
 - Creating new modular apps
 - Debugging tips and coverage requirements
 
-_Updated June 1, 2026_
+_Updated June 6, 2026_

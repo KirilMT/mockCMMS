@@ -1254,6 +1254,79 @@ switch ($detectedIDE) {
 }
 
 
+# ============================================================================
+# IDE AI-AGENT ATTRIBUTION HOOKS (collab install-agent-hooks)
+# ============================================================================
+# Wire the runtime-agnostic AI-agent attribution hooks so AI edits are claimed
+# as origin=agent instead of being mis-attributed to the human auto-watcher
+# ("Auto-Watch Sync"). The collab CLI writes machine-specific configs using THIS
+# repo's .venv interpreter by absolute path (.cursor/hooks.json,
+# .claude/settings.json) plus the portable, committed .junie/guidelines.md. The
+# command is idempotent and fails-open; this step is intentionally NON-FATAL so a
+# failure only warns and never aborts setup.
+Write-Host "`n   Wiring AI-agent attribution hooks (collab install-agent-hooks)..." -ForegroundColor Yellow
+
+$skipAgentHooks = $false
+if ($null -ne $env:COLLAB_SKIP_AGENT_HOOKS) {
+    $skipVal = $env:COLLAB_SKIP_AGENT_HOOKS.Trim().ToLower()
+    if ($skipVal -eq "1" -or $skipVal -eq "true" -or $skipVal -eq "yes") {
+        $skipAgentHooks = $true
+    }
+}
+
+if ($skipAgentHooks) {
+    Write-Host "     - COLLAB_SKIP_AGENT_HOOKS is set; skipping IDE agent-hook wiring." -ForegroundColor Gray
+    Write-Host "       (Git-based file locking is unaffected.)" -ForegroundColor Gray
+}
+elseif (-not (Test-Path $pythonPath)) {
+    Write-Host "     - venv python not found at $pythonPath; skipping agent-hook wiring." -ForegroundColor Yellow
+}
+else {
+    try {
+        # Guard: only proceed if collab-runtime is importable AND the subcommand
+        # exists, so older runtimes get a clear skip instead of a stack trace.
+        & $pythonPath -c "import collab" 2>$null
+        $collabImportable = ($LASTEXITCODE -eq 0)
+
+        $subcommandAvailable = $false
+        if ($collabImportable) {
+            & $pythonPath -m collab install-agent-hooks --help > $null 2>&1
+            $subcommandAvailable = ($LASTEXITCODE -eq 0)
+        }
+
+        if (-not $collabImportable) {
+            Write-Host "     - collab-runtime not importable; skipping agent-hook wiring." -ForegroundColor Yellow
+            Write-Host "       (Re-run setup-dev after 'pip install -r requirements-dev.txt'.)" -ForegroundColor Gray
+        }
+        elseif (-not $subcommandAvailable) {
+            Write-Host "     - Installed collab-runtime lacks 'install-agent-hooks'; skipping." -ForegroundColor Yellow
+            Write-Host "       (Bump the collab-runtime pin in requirements-dev.txt to a newer release.)" -ForegroundColor Gray
+        }
+        else {
+            # Idempotent and safe to re-run. We deliberately do NOT pass --force
+            # (that is only for repairing an unparsable config). Surface the
+            # command's own installed/updated/current summary to the developer.
+            $agentHookOutput = & $pythonPath -m collab install-agent-hooks 2>&1
+            $agentHookExit = $LASTEXITCODE
+            foreach ($line in @($agentHookOutput)) {
+                Write-Host "     $line" -ForegroundColor Gray
+            }
+            if ($agentHookExit -eq 0) {
+                Write-Host "   AI-agent attribution hooks installed " -NoNewline -ForegroundColor White
+                Write-Host "OK" -ForegroundColor Green
+                Write-Host "   Reload your IDE window (Cursor: Developer: Reload Window) to activate agent attribution hooks." -ForegroundColor Cyan
+            }
+            else {
+                Write-Host "   AI-agent attribution hook install reported a non-zero exit (non-fatal)." -ForegroundColor Yellow
+            }
+        }
+    }
+    catch {
+        Write-Host "   AI-agent attribution hook wiring failed (non-fatal): $_" -ForegroundColor Yellow
+    }
+}
+
+
 # Final Summary
 Write-Host "`n========================================" -ForegroundColor Cyan
 if ($script:ErrorCount -eq 0) {
