@@ -49,6 +49,30 @@ Before outputting any terminal command, internally verify it is compatible with 
 
 ---
 
+## Task Tracking — Issue-First Workflow (MANDATORY)
+
+When the user requests work that is **not** already tied to a GitHub Issue:
+
+1. **Restate the task** to confirm scope.
+2. **Search** [existing issues](https://github.tesla.com/mntc-biw/mockCMMS/issues) for duplicates.
+3. **If no issue exists → create one NOW**, before touching any code:
+   - Title: concise, action-oriented (e.g., `chore: bump collab-runtime to 0.7.0`)
+   - Body: brief description of what is being done
+   - Labels: `enhancement` (or `bug`) + `priority:*` + `component:*`
+   - Assignee: yourself
+   - Project: [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1), board **Status → In Progress**
+4. **Branch** — recommended: `feat/issue-<N>-desc` for features, `fix/issue-<N>-desc` for bugs. The issue number must appear in the branch name.
+5. **Commit body** — include `Closes #<N>` or `Fixes #<N>`.
+
+### When NOT to create an issue
+
+- The task is explicitly linked to an existing issue the user referenced
+- The user says "no issue needed" (rare — default is to create one)
+
+See `AGENTS.md` → "Issue-First Workflow" for the canonical policy.
+
+---
+
 ## File Locking
 
 Before editing any file, follow Skill: `file-locking`:
@@ -59,6 +83,40 @@ Before editing any file, follow Skill: `file-locking`:
 3. If any target file is locked by another developer — **stop and report**. Do not edit.
 4. If files are unlocked, proceed with edits — lock acquisition/release is automatic.
 5. **ABSOLUTELY FORBIDDEN:** never force-release another developer's lock.
+
+---
+
+## Agent File Claiming (MANDATORY — after EVERY file edit)
+
+GitHub Copilot does **not** have native `afterFileEdit` hooks like Cursor or Claude Code. To maintain correct agent attribution in the dashboard, you **MUST** claim every file you edit **immediately** after the edit completes.
+
+### When to claim
+
+Run `collab claim` after **every** file-modifying action (create, edit, replace, notebook cell edit).
+
+### How to claim
+
+Always use the project's venv interpreter. On this Windows workspace:
+
+```powershell
+$env:COLLAB_AGENT_MODE = "1"
+.\.venv\Scripts\python.exe -m collab claim <file_paths...> --reason "<what was done>"
+```
+
+**Rules:**
+
+1. Claim ALL files touched in the edit operation — never skip any.
+2. The `--reason` must be a short, human-readable summary of the edit (e.g., `"Bump collab-runtime pin to 0.7.0"`).
+3. If the claim command fails (locked by another developer), **report it** — do not silently continue.
+4. Batch multiple files from a single multi-file edit into one `collab claim` call.
+
+### Why this matters
+
+Without claiming, all file edits show as the **human developer** (`origin=human`) in the dashboard and lock history. Claiming ensures the dashboard correctly shows **AI Agent** badges with task labels.
+
+This is the same pattern that Junie uses (guidelines-based claiming instead of native IDE hooks). Cursor and Claude Code agents do not need this because their native `afterFileEdit` / `PostToolUse` hooks fire automatically.
+
+Verify your claims: `.\.venv\Scripts\collab.exe active --mine`
 
 ---
 

@@ -52,15 +52,26 @@ git checkout main
 git pull origin main
 ```
 
-**Step 2.2: Create Your New Branch**
+**Step 2.2: Create or Claim a GitHub Issue (Issue-First Rule)**
 
-Create a new branch with a descriptive name (e.g., `fix-login-bug`,
-`add-user-profiles`, `refactor-database-queries`).
+Every task must trace to a GitHub Issue — **before you write any code**:
+
+1. Search [existing issues](https://github.tesla.com/mntc-biw/mockCMMS/issues) for a match.
+2. If none exists, create one with a clear title, `enhancement` (or `bug`) + `priority:*` + `component:*` labels, and add it to the [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1) board with **Status → In Progress**.
+3. Assign the issue to yourself.
+
+See `AGENTS.md` → "Issue-First Workflow" for the full policy (including when **not** to create an issue).
+
+**Step 2.3: Create Your New Branch**
+
+Create a branch that includes the issue number (e.g., `feat/issue-42-add-user-profiles`,
+`fix/issue-17-login-bug`). Other patterns (`feat/42-add-user-profiles`) are acceptable as long
+as the issue number is present.
 
 ```sh
 # Create a new branch and switch to it in one command
-# Replace `new-feature-name` with your actual branch name
-git checkout -b new-feature-name
+# Replace with your branch name (must include the issue number)
+git checkout -b feat/issue-42-add-user-profiles
 ```
 
 ---
@@ -90,7 +101,10 @@ can make as many commits as you need.
 git add .
 
 # Commit the staged files with a Conventional Commits message
-git commit -m "feat(scope): add a clear and concise description"
+# Include Closes #<N> in the body so the issue auto-closes when the PR merges
+git commit -m "feat(scope): add a clear and concise description
+
+Closes #42"
 ```
 
 **Step 3.3: Keep Your Branch Updated**
@@ -361,4 +375,4 @@ Detailed body describing the change.
 
 See `.github/CONTRIBUTING.md` for the full commit message structure and release process.
 
-_Updated June 1, 2026_
+_Updated June 7, 2026_

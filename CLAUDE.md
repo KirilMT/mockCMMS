@@ -7,6 +7,23 @@
 
 ---
 
+## Task Tracking — Issue-First Workflow
+
+Every task must trace to a GitHub Issue. When the user requests work that does not yet have an issue:
+
+1. Restate the task to confirm scope.
+2. Search [existing issues](https://github.tesla.com/mntc-biw/mockCMMS/issues) for duplicates.
+3. If none found, **create the issue now** — before touching any code — with:
+   - Title: concise, action-oriented (e.g., `chore: bump collab-runtime to 0.7.0`)
+   - Labels: `enhancement` (or `bug`) + `priority:*` + `component:*`
+   - Assignee: yourself
+   - Project: [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1), board **Status → In Progress**
+4. Use `Closes #<N>` in the commit body so the issue auto-closes on merge.
+
+See `AGENTS.md` → "Issue-First Workflow" for full details.
+
+---
+
 ## File Locking
 
 Before editing any file, follow Skill: `file-locking`:

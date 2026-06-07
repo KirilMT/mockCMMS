@@ -75,10 +75,11 @@ reproduce, affected files, and (if known) a proposed solution.
 ## Bug Fix Workflow
 
 1. **Verify** the bug exists — reproduce it (browser test, API call, etc.)
-2. **Apply fix** — make code changes
-3. **Verify fix** — use browser automation or tests to confirm
-4. **Update the GitHub Issue** — comment with the resolution and the affected files
-5. **Notify user** — request confirmation, then **close** the issue (link the fixing commit/PR)
+2. **Ensure a GitHub Issue exists** — after user confirmation, create the issue **before** any fix code (see `AGENTS.md` → "Issue-First Workflow"). Assign yourself and set board **Status → In Progress**.
+3. **Apply fix** — make code changes
+4. **Verify fix** — use browser automation or tests to confirm
+5. **Update the GitHub Issue** — comment with the resolution and the affected files
+6. **Commit with `Fixes #<N>`** in the body so the issue auto-closes on merge (or notify user and close manually if merge is not imminent)
 
 ## Status Transitions (GitHub Issue states)
 
@@ -121,4 +122,4 @@ label (not separate files) to scope a bug to an app:
 - Don't modify test configurations to hide bugs.
 - If a visual test fails, investigate the code — don't update screenshots.
 
-_Updated June 4, 2026_
+_Updated June 7, 2026_

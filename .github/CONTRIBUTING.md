@@ -380,7 +380,7 @@ python scripts/validate_code.py --quick
 
 This repository uses an installed `collab` file-locking runtime to prevent merge conflicts when multiple contributors work concurrently.
 
-The runtime is pinned as `collab-runtime==0.6.1` in `requirements-dev.txt` and installed via
+The runtime is pinned as `collab-runtime==0.7.0` in `requirements-dev.txt` and installed via
 `setup-dev.ps1` (or `pip install -r requirements-dev.txt`). **Never** install the unrelated
 public `collab` package from PyPI. To change the version, edit the pin in
 `requirements-dev.txt` — see README → "Collab runtime (file locking)".
@@ -389,7 +389,7 @@ public `collab` package from PyPI. To change the version, edit the pin in
 
 1. **Identify all files** your task may modify before you start.
 2. **Check locks:**
-   Run `collab active` before edits.
+   Run `collab active` before edits (`collab active --mine` to see only your locks).
    Optional targeted check: `collab status path/to/file.py`.
    For devs, the watcher/IDE also detects conflicts automatically when a locked file is opened and shows a warning notification popup.
    For AI agents, explicit lock checks are mandatory before edits (AI agents do not see popup notifications).
@@ -397,6 +397,19 @@ public `collab` package from PyPI. To change the version, edit the pin in
    - Unlocked → proceed with edits (lock handling is automatic while editing).
    - Locked by the current developer → proceed.
    - Locked by another developer → **do not edit**. Coordinate with the lock owner or wait.
+
+### Diagnostic commands (collab-runtime 0.7.0+)
+
+| Command                | Purpose                                                                      |
+| :--------------------- | :--------------------------------------------------------------------------- |
+| `collab --version`     | Print installed `collab-runtime` version                                     |
+| `collab info`          | Daemon state, identity, active lock count, config paths                      |
+| `collab ping`          | Supabase connectivity check with latency                                     |
+| `collab logs`          | Recent log lines (default 50; `--follow` / `-f` for tail mode)               |
+| `collab restart`       | Stop and restart the watcher (`--interval`, `--timeout`, `--open-dashboard`) |
+| `collab active --mine` | List only locks held by you (developer + agent)                              |
+
+> **GitHub Copilot agents:** Copilot has no native `afterFileEdit` hook. After every file edit, run `collab claim <paths...> --reason "..."` via the project venv (see `.github/copilot-instructions.md`).
 
 > **Never force-release another developer's lock.**
 >
@@ -414,6 +427,16 @@ alignment. You can either
 comment on an [existing one](https://github.com/KirilMT/mockCMMS/issues). A pull
 request (PR) that does not go through this coordination process may be closed to
 avoid wasted effort.
+
+**Issue-First Rule (mandatory for AI agents and recommended for all contributors):** Every task must trace to a GitHub Issue. When starting work that does not yet have an issue:
+
+1. Search existing issues for duplicates.
+2. If none exists, **create the issue now** — before writing any code.
+3. Assign yourself, add `enhancement` (or `bug`) + `priority:*` + `component:*` labels, and set the [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1) board **Status → In Progress**.
+4. Include the issue number in your branch name (e.g., `feat/issue-42-desc`).
+5. Include `Closes #<N>` or `Fixes #<N>` in commit/PR bodies so the issue auto-closes on merge.
+
+See `AGENTS.md` → "Issue-First Workflow" for the canonical policy.
 
 ## Checking the issue tracker
 
@@ -548,4 +571,4 @@ how small the task. Use the format:
 This helps provide context for future readers and keeps the TODO relevant and
 actionable as the project evolves.
 
-_Updated June 6, 2026_
+_Updated June 7, 2026_

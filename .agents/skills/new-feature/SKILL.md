@@ -22,9 +22,13 @@ description: Use when scaffolding a new feature, adding a new modular app, or im
 ## Step 1: Plan Before Coding
 
 1. **Analyze** — state your understanding of the requirement.
-2. **Plan** — outline the step-by-step approach (files to create/modify).
-3. **Check constraints** — review AGENTS.md boundaries (immutable config, import rules, etc.).
-4. **Create a feature branch** — `git checkout -b feat/feature-name`.
+2. **Search for an existing issue** — if none, **create one now** (see `AGENTS.md` → "Issue-First Workflow").
+3. **Claim the issue** — assign yourself, add to the [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1) board with **Status → In Progress**.
+4. Outline the implementation plan with exact files.
+5. **Check constraints** — review AGENTS.md boundaries (immutable config, import rules, etc.).
+6. **Create a feature branch** — `git checkout -b feat/issue-<N>-desc` (or `feat/<N>-desc` — the issue number `<N>` must be present).
+
+> **Issue-First Rule:** If no GitHub Issue exists for this task, create it **before** writing any code. The issue number is used in the branch name and the commit message (`Closes #<N>`).
 
 ## Step 2: Write Tests First
 
@@ -130,4 +134,4 @@ Follow Skill: `commit-workflow`.
 - CSRF tokens required on all new forms.
 - No hardcoded values — use `.env` for configuration.
 
-_Updated June 5, 2026_
+_Updated June 7, 2026_

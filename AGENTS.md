@@ -124,7 +124,7 @@ mockCMMS/
 python run.py
 ```
 
-**Collab file locking:** `collab-runtime==0.6.1` in `requirements-dev.txt` (installed by
+**Collab file locking:** `collab-runtime==0.7.0` in `requirements-dev.txt` (installed by
 `setup-dev.ps1`). Never install the bare `collab` PyPI package — it is an unrelated project
 with no CLI. See README → "Collab runtime (file locking)" for commands, hooks, and
 verification.
@@ -284,6 +284,33 @@ Or just run: `python scripts/format_code.py`
 
 ---
 
+## Issue-First Workflow (MANDATORY — every task must trace to a GitHub Issue)
+
+**No code shall be written without a corresponding GitHub Issue.** This is the single source of truth for what is being done, who is doing it, and where it stands.
+
+### When you receive a task request (direct chat, not from an existing Issue)
+
+1. **Understand the task** — restate it to the user to confirm scope.
+2. **Search existing issues** — `gh issue list --repo mntc-biw/mockCMMS --search "<keywords>" --state all`. If a match exists, use it.
+3. **If no issue exists → create one NOW**, before touching any code:
+   - Title: concise, action-oriented (e.g., `chore: bump collab-runtime to 0.7.0`)
+   - Body: brief description of what is being done and why
+   - Labels: `enhancement` (or `bug` for defects) + `priority:*` + `component:*`
+   - Assignee: the developer responsible for the task
+   - Project: add to [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1)
+   - Board **Status**: set to `In Progress`
+4. **Branch naming** — recommended: `feat/issue-<N>-desc` (features) or `fix/issue-<N>-desc` (bugs). Other patterns are acceptable (`feat/<N>-desc`, `feature/<N>-description`) as long as the issue number `<N>` appears in the branch name.
+5. **Commit messages** — include `Closes #<N>` or `Fixes #<N>` in the body so the issue auto-closes on merge.
+
+### When NOT to create an issue
+
+- The task is explicitly linked to an existing issue the user referenced
+- The user says "no issue needed" (rare — default is to create one)
+
+> For bugs discovered during work, the user-confirmation step in Skill: `bug-tracking` gates issue creation — but once confirmed, the issue **must** be created before any fix code is written.
+
+---
+
 ## Agent Behavior Rules
 
 ### Autonomy
@@ -425,4 +452,4 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
 
-_Updated June 6, 2026_
+_Updated June 7, 2026_

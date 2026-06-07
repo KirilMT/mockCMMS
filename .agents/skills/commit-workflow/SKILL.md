@@ -11,6 +11,8 @@ description: Use when staging, reviewing, and committing changes. Covers the ful
 - You need to stage, review, and commit changes
 - You need to push a branch (new or existing)
 
+> **Prerequisite:** The task must already trace to a GitHub Issue (see `AGENTS.md` → "Issue-First Workflow"). Issue creation happens **before** any code edits, not at commit time.
+
 ## Do not use this skill when
 
 - You're still writing code or running tests
@@ -110,6 +112,8 @@ Testing:
 **Types:** `feat`, `fix`, `chore`, `refactor`, `perf`, `remove`, `revert`, `docs`, `test`, `style`, `build`, `ci`
 **Scopes:** `ui`, `api`, `db`, `planning`, `reporting`, `auth`, `config`
 
+**Issue reference (required when task has a tracking issue):** Include `Closes #<N>` or `Fixes #<N>` in the commit body so the issue auto-closes when the PR merges. The conventional commit `fix:` prefix alone does **not** trigger GitHub auto-close.
+
 ## Step 7: Commit
 
 ```bash
@@ -181,4 +185,4 @@ The following commit types are supported and recognized by changelog generation:
 
 **Use only these types in your commit messages.**
 
-_Updated June 1, 2026_
+_Updated June 7, 2026_

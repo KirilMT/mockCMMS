@@ -94,8 +94,8 @@ This script automates the installation of:
 `collab-runtime` is a plain external dev dependency — exactly like `black` or
 `flake8`. It is pinned in `requirements-dev.txt` and installed by
 `pip install -r requirements-dev.txt` (and therefore by `setup-dev.ps1`, which
-runs that install). The current pin is `collab-runtime==0.6.1`
-(matches the [KirilMT/collab `v0.6.1` release](https://github.com/KirilMT/collab/releases/tag/v0.6.1),
+runs that install). The current pin is `collab-runtime==0.7.0`
+(matches the [KirilMT/collab `v0.7.0` release](https://github.com/KirilMT/collab/releases/tag/v0.7.0),
 which also ships the VS Code extension `.vsix`). **To change the version, edit
 the pin in `requirements-dev.txt`** — there are no environment-variable
 overrides and no editable/local-repo install path.
@@ -149,14 +149,22 @@ Notes:
 After a reload, an agent edit shows `(agent: cursor)` / `reason: AI agent edit`
 in `collab active` — not `Auto-Watch Sync`.
 
-Common lock commands:
+Common commands:
 
 ```bash
+collab --version                    # print installed collab-runtime version
 collab active                       # list all currently held locks
+collab active --mine                # list only your locks (developer + agent)
 collab status path/to/file.py       # check lock state of one file
 collab acquire path/to/file.py --reason "work item"
+collab claim path/to/file.py --reason "AI agent edit"   # Copilot/Junie: after each edit
 collab release path/to/file.py
+collab info                         # daemon state, identity, lock count, config paths
+collab ping                         # Supabase connectivity check with latency
+collab logs                         # recent log lines (default 50)
+collab logs --follow                # tail -f log output (Ctrl+C to stop)
 collab daemon-start                 # background watcher
+collab restart                      # stop and restart watcher (--interval, --timeout, --open-dashboard)
 collab dashboard                    # open the live dashboard
 ```
 
@@ -264,4 +272,4 @@ Contributions are welcome! See [Contributing documentation](.github/CONTRIBUTING
 - Creating new modular apps
 - Debugging tips and coverage requirements
 
-_Updated June 6, 2026_
+_Updated June 7, 2026_

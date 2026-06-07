@@ -26,15 +26,17 @@ This repository uses an installed **collab** file-locking runtime to prevent mer
 
 ### Runtime install
 
-`collab-runtime==0.6.1` is pinned in `requirements-dev.txt` and installed by
+`collab-runtime==0.7.0` is pinned in `requirements-dev.txt` and installed by
 `scripts/setup-dev.ps1` (or `pip install -r requirements-dev.txt`). **Never** install the
 unrelated public `collab` package from PyPI. Verify with:
 
 ```powershell
+.\.venv\Scripts\collab.exe --version
+# or:
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('collab-runtime'))"
 ```
 
-Expected output: `0.6.1`. See README → "Collab runtime (file locking)" for full setup.
+Expected output: `collab-runtime 0.7.0` (or `0.7.0`). See README → "Collab runtime (file locking)" for full setup.
 
 ---
 
@@ -114,12 +116,23 @@ Make your changes. In normal workflows, lock acquisition and release are automat
 ```powershell
 # Windows — list everything currently locked (preferred for agents)
 .\.venv\Scripts\collab.exe active
+.\.venv\Scripts\collab.exe active --mine    # only your locks (developer + agent)
+
+# Diagnostics (0.7.0+)
+.\.venv\Scripts\collab.exe --version
+.\.venv\Scripts\collab.exe info
+.\.venv\Scripts\collab.exe ping
+.\.venv\Scripts\collab.exe logs              # --lines N, --follow / -f
+.\.venv\Scripts\collab.exe restart           # --interval, --timeout, --open-dashboard
 ```
 
 ```bash
 # Activated venv or POSIX
 collab active
+collab active --mine
 ```
+
+> **GitHub Copilot:** no native `afterFileEdit` hook — run `collab claim <paths...> --reason "..."` after every file edit. See `.github/copilot-instructions.md`.
 
 ---
 
@@ -131,4 +144,4 @@ collab active
 - [ ] Applied edits only when files were unlocked or already locked by the current developer
 - [ ] Did not run force-release on another developer's lock (forbidden)
 
-_Updated June 6, 2026_
+_Updated June 7, 2026_
