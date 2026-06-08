@@ -59,20 +59,20 @@ jobs:
             // Manual runs default to the test channel; the scheduled Friday
             // run always posts to production.
             const isDispatch = context.eventName === 'workflow_dispatch';
-            const target = isDispatch
+            const channel = isDispatch
               ? (process.env.TARGET || 'test')
               : 'production';
-            const webhook = target === 'production'
+            const webhook = channel === 'production'
               ? process.env.TEAMS_WEBHOOK_URL
               : process.env.TEAMS_WEBHOOK_URL_TEST;
             if (!webhook) {
               core.setFailed(
-                `Teams webhook secret for "${target}" is not set.`,
+                `Teams webhook secret for "${channel}" is not set.`,
               );
               return;
             }
-            core.info(`Posting weekly report to ${target} webhook.`);
-            const subtitle = target === 'production'
+            core.info(`Posting weekly report to ${channel} webhook.`);
+            const subtitle = channel === 'production'
               ? 'Weekly status report'
               : 'Weekly status report (test preview)';
 

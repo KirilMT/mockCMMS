@@ -389,20 +389,20 @@ jobs:
             // Real release (push) -> production. Manual dispatch -> chosen
             // channel (test by default) so formatting can be previewed.
             const isDispatch = context.eventName === 'workflow_dispatch';
-            const target = isDispatch
+            const channel = isDispatch
               ? (process.env.TARGET || 'test')
               : 'production';
-            const webhook = target === 'production'
+            const webhook = channel === 'production'
               ? process.env.TEAMS_WEBHOOK_URL
               : process.env.TEAMS_WEBHOOK_URL_TEST;
             if (!webhook) {
               core.setFailed(
-                `Teams webhook secret for "${target}" is not set.`,
+                `Teams webhook secret for "${channel}" is not set.`,
               );
               return;
             }
-            core.info(`Posting release card to ${target} webhook.`);
-            const subtitle = target === 'production'
+            core.info(`Posting release card to ${channel} webhook.`);
+            const subtitle = channel === 'production'
               ? 'New release published'
               : 'Release card preview';
 
