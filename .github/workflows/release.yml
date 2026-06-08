@@ -329,3 +329,205 @@ jobs:
             core.info(
               `Uploaded ${assetName} (${data.length} bytes) to ${tag}`,
             );
+
+  # Post a single Adaptive Card to the Teams group chat once a release is cut
+  # AND its portable artifact is attached, so the download link is already live.
+  #
+  # Releases only — no issue/PR noise — so non-developer stakeholders
+  # (supervisors/managers without a GitHub account) get one clear message they
+  # can read straight in the chat.
+  #
+  # Why this lives here (not as a standalone `on: release` workflow):
+  # release-please may create the GitHub Release with the default GITHUB_TOKEN,
+  # and events triggered by GITHUB_TOKEN do NOT start separate workflow runs, so
+  # an `on: release` workflow could silently never fire. Running as a job in
+  # this pipeline fires reliably on every real release, regardless of which
+  # token cut it.
+  #
+  # Required secret: TEAMS_WEBHOOK_URL — the Teams "Workflows" incoming webhook
+  # URL ("Send webhook alerts to a chat"). Teams rejects raw payloads, so the
+  # message is shaped as an Adaptive Card below.
+  notify-teams:
+    name: Post release card to Teams
+    needs: [release-please, build-portable]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      # github-script is already used (and resolves) on this Enterprise Server.
+      # octokit auto-targets this GHES API; the Teams POST uses Node's built-in
+      # https, so there are no extra dependencies to install on the runner.
+      - name: Build and send the Teams release card
+        uses: actions/github-script@v7
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const https = require('https');
+            const { URL } = require('url');
+
+            const webhook = process.env.TEAMS_WEBHOOK_URL;
+            if (!webhook) {
+              core.setFailed('TEAMS_WEBHOOK_URL secret is not set.');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+
+            // Fetch the published release for full notes + attached assets.
+            const release = await github.rest.repos.getReleaseByTag({
+              owner, repo, tag,
+            });
+            const rel = release.data;
+
+            const name = rel.name || tag;
+            const url = rel.html_url;
+            const author = (rel.author && rel.author.login) || 'release-please';
+            let notes = (rel.body || '').trim();
+            if (!notes) {
+              notes = '_No release notes were provided._';
+            }
+            // Send the notes in full. Only guard against Teams' hard payload
+            // limit (~28 KB) so an unusually huge changelog can never cause the
+            // message to be rejected; normal releases are never truncated.
+            const MAX_NOTES = 20000;
+            if (notes.length > MAX_NOTES) {
+              notes = notes.slice(0, MAX_NOTES).trimEnd() +
+                '\n\n… (truncated to fit Teams — open the release for the ' +
+                'full notes)';
+            }
+
+            // Locate the portable .zip asset to offer a one-click download.
+            const zip = (rel.assets || []).find(
+              (a) => a.name.endsWith('.zip'),
+            );
+            const assetUrl = zip ? zip.browser_download_url : '';
+            const assetName = zip ? zip.name : '';
+
+            const actions = [
+              { type: 'Action.OpenUrl', title: 'View release', url },
+            ];
+            if (assetUrl) {
+              actions.push({
+                type: 'Action.OpenUrl',
+                title: `Download ${assetName}`,
+                url: assetUrl,
+              });
+            }
+
+            const card = {
+              type: 'message',
+              attachments: [{
+                contentType: 'application/vnd.microsoft.card.adaptive',
+                content: {
+                  $schema:
+                    'http://adaptivecards.io/schemas/adaptive-card.json',
+                  type: 'AdaptiveCard',
+                  version: '1.4',
+                  msteams: { width: 'Full' },
+                  body: [
+                    {
+                      type: 'ColumnSet',
+                      columns: [
+                        {
+                          type: 'Column',
+                          width: 'auto',
+                          verticalContentAlignment: 'Center',
+                          items: [{
+                            type: 'TextBlock',
+                            text: '🛠️',
+                            size: 'ExtraLarge',
+                          }],
+                        },
+                        {
+                          type: 'Column',
+                          width: 'stretch',
+                          items: [
+                            {
+                              type: 'TextBlock',
+                              text: 'mockCMMS',
+                              weight: 'Bolder',
+                              size: 'Large',
+                              spacing: 'None',
+                            },
+                            {
+                              type: 'TextBlock',
+                              text: 'New release published',
+                              isSubtle: true,
+                              spacing: 'None',
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      type: 'FactSet',
+                      facts: [
+                        { title: 'Release', value: name },
+                        { title: 'Version', value: tag },
+                        { title: 'Published by', value: author },
+                        { title: 'Repository', value: `${owner}/${repo}` },
+                      ],
+                    },
+                    {
+                      type: 'TextBlock',
+                      text: 'Release notes',
+                      weight: 'Bolder',
+                      spacing: 'Medium',
+                    },
+                    { type: 'TextBlock', text: notes, wrap: true },
+                  ],
+                  actions,
+                },
+              }],
+            };
+
+            const payload = JSON.stringify(card);
+            const target = new URL(webhook);
+
+            const post = () => new Promise((resolve, reject) => {
+              const req = https.request({
+                hostname: target.hostname,
+                path: target.pathname + target.search,
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(payload),
+                },
+              }, (res) => {
+                let data = '';
+                res.on('data', (chunk) => { data += chunk; });
+                res.on('end', () => resolve({
+                  status: res.statusCode, body: data,
+                }));
+              });
+              req.on('error', reject);
+              req.write(payload);
+              req.end();
+            });
+
+            let lastError = '';
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const res = await post();
+                core.info(`Attempt ${attempt}: HTTP ${res.status}`);
+                if (res.status === 200 || res.status === 202) {
+                  core.info('Teams notification delivered.');
+                  return;
+                }
+                lastError = `HTTP ${res.status}: ${res.body}`;
+              } catch (err) {
+                lastError = String(err);
+              }
+              core.warning(`Attempt ${attempt} failed: ${lastError}`);
+              if (attempt < 3) {
+                await new Promise((r) => { setTimeout(r, 5000); });
+              }
+            }
+            core.setFailed(
+              `Failed to deliver Teams notification: ${lastError}`,
+            );

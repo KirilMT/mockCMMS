@@ -1,0 +1,259 @@
+---
+name: Notify Teams on Issue/PR
+
+# Low-noise stakeholder signal in the Teams group chat:
+#   - an issue is OPENED  -> "issue reported" (work requested)
+#   - a pull request is MERGED -> "PR merged" (work delivered; the PR body
+#     references the issue it closes via "Closes #N")
+#
+# Issue-close events are intentionally NOT sent: closing happens automatically
+# when the linked PR merges, and the PR-merged card already carries that signal.
+#
+# Human/App-authored issue and PR events trigger workflows normally, so this can
+# live as a standalone event-driven workflow (unlike the release card, which
+# must run inside release.yml). Releases are handled separately there.
+#
+# Required secret: TEAMS_WEBHOOK_URL — the Teams "Workflows" incoming webhook
+# URL. Teams rejects raw payloads, so the message is an Adaptive Card.
+
+"on":
+  issues:
+    types: [opened]
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  notify-teams:
+    name: Post issue/PR card to Teams
+    # Issues: only "opened" (limited by the trigger above).
+    # PRs: only when actually merged (closed-without-merge is ignored).
+    if: >-
+      ${{ github.event_name == 'issues' ||
+      github.event.pull_request.merged == true }}
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - name: Build and send the Teams card
+        uses: actions/github-script@v7
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const https = require('https');
+            const { URL } = require('url');
+
+            const webhook = process.env.TEAMS_WEBHOOK_URL;
+            if (!webhook) {
+              core.setFailed('TEAMS_WEBHOOK_URL secret is not set.');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const repoFull = `${owner}/${repo}`;
+            const eventName = context.eventName;
+            const payload = context.payload;
+
+            // Send descriptions in full; only guard against Teams' hard
+            // payload limit (~28 KB) so a huge body cannot get the message
+            // rejected.
+            const MAX_BODY = 20000;
+            const clip = (text) => {
+              const t = (text || '').trim();
+              if (!t) {
+                return '_No description provided._';
+              }
+              if (t.length > MAX_BODY) {
+                return t.slice(0, MAX_BODY).trimEnd() +
+                  '\n\n… (truncated — open in GitHub for the full text)';
+              }
+              return t;
+            };
+
+            // Teams Adaptive Card TextBlocks render [text](url) markdown but
+            // NOT bare URLs or GitHub shorthand like #123, so convert those to
+            // explicit markdown links to keep them clickable in the chat.
+            const serverUrl = process.env.GITHUB_SERVER_URL || '';
+            const linkify = (text) => {
+              let t = text;
+              // Bare URLs -> [url](url); skip URLs already inside ](...) .
+              t = t.replace(
+                /(^|[^(\]])((?:https?:\/\/)[^\s)]+)/g,
+                (m, pre, url) => `${pre}[${url}](${url})`,
+              );
+              if (serverUrl) {
+                // #123 issue/PR references -> links to this repo.
+                t = t.replace(
+                  /(^|[\s(])#(\d+)\b/g,
+                  (m, pre, num) =>
+                    `${pre}[#${num}](${serverUrl}/${repoFull}` +
+                    `/issues/${num})`,
+                );
+                // @user mentions -> profile links (skips emails: a
+                // word char before @ prevents a match).
+                t = t.replace(
+                  /(^|[\s(])@([A-Za-z0-9][A-Za-z0-9-]{0,38})\b/g,
+                  (m, pre, user) =>
+                    `${pre}[@${user}](${serverUrl}/${user})`,
+                );
+              }
+              return t;
+            };
+
+            let subtitle;
+            let facts;
+            let bodyText;
+            let actionTitle;
+            let actionUrl;
+
+            if (eventName === 'issues') {
+              const issue = payload.issue;
+              subtitle = 'New issue reported';
+              const labels = (issue.labels || [])
+                .map((l) => l.name).join(', ') || 'none';
+              facts = [
+                { title: 'Issue', value: `#${issue.number} ${issue.title}` },
+                { title: 'Reported by', value: issue.user.login },
+                { title: 'Labels', value: labels },
+                { title: 'Repository', value: repoFull },
+              ];
+              bodyText = linkify(clip(issue.body));
+              actionTitle = 'View issue';
+              actionUrl = issue.html_url;
+            } else {
+              const pr = payload.pull_request;
+              // Skip release-please's automated release PRs to cut noise;
+              // releases get their own card from release.yml.
+              if ((pr.head.ref || '').startsWith('release-please--')) {
+                core.info('Skipping release-please PR.');
+                return;
+              }
+              subtitle = 'Pull request merged';
+              const mergedBy = (pr.merged_by && pr.merged_by.login) ||
+                'unknown';
+              facts = [
+                { title: 'PR', value: `#${pr.number} ${pr.title}` },
+                { title: 'Author', value: pr.user.login },
+                { title: 'Merged by', value: mergedBy },
+                { title: 'Into branch', value: pr.base.ref },
+                { title: 'Repository', value: repoFull },
+              ];
+              bodyText = linkify(clip(pr.body));
+              actionTitle = 'View pull request';
+              actionUrl = pr.html_url;
+            }
+
+            const card = {
+              type: 'message',
+              attachments: [{
+                contentType: 'application/vnd.microsoft.card.adaptive',
+                content: {
+                  $schema:
+                    'http://adaptivecards.io/schemas/adaptive-card.json',
+                  type: 'AdaptiveCard',
+                  version: '1.4',
+                  msteams: { width: 'Full' },
+                  body: [
+                    {
+                      type: 'ColumnSet',
+                      columns: [
+                        {
+                          type: 'Column',
+                          width: 'auto',
+                          verticalContentAlignment: 'Center',
+                          items: [{
+                            type: 'TextBlock',
+                            text: '🛠️',
+                            size: 'ExtraLarge',
+                          }],
+                        },
+                        {
+                          type: 'Column',
+                          width: 'stretch',
+                          items: [
+                            {
+                              type: 'TextBlock',
+                              text: 'mockCMMS',
+                              weight: 'Bolder',
+                              size: 'Large',
+                              spacing: 'None',
+                            },
+                            {
+                              type: 'TextBlock',
+                              text: subtitle,
+                              isSubtle: true,
+                              spacing: 'None',
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    { type: 'FactSet', facts },
+                    {
+                      type: 'TextBlock',
+                      text: 'Details',
+                      weight: 'Bolder',
+                      spacing: 'Medium',
+                    },
+                    { type: 'TextBlock', text: bodyText, wrap: true },
+                  ],
+                  actions: [
+                    {
+                      type: 'Action.OpenUrl',
+                      title: actionTitle,
+                      url: actionUrl,
+                    },
+                  ],
+                },
+              }],
+            };
+
+            const data = JSON.stringify(card);
+            const target = new URL(webhook);
+
+            const post = () => new Promise((resolve, reject) => {
+              const req = https.request({
+                hostname: target.hostname,
+                path: target.pathname + target.search,
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(data),
+                },
+              }, (res) => {
+                let buf = '';
+                res.on('data', (chunk) => { buf += chunk; });
+                res.on('end', () => resolve({
+                  status: res.statusCode, body: buf,
+                }));
+              });
+              req.on('error', reject);
+              req.write(data);
+              req.end();
+            });
+
+            let lastError = '';
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const res = await post();
+                core.info(`Attempt ${attempt}: HTTP ${res.status}`);
+                if (res.status === 200 || res.status === 202) {
+                  core.info('Teams notification delivered.');
+                  return;
+                }
+                lastError = `HTTP ${res.status}: ${res.body}`;
+              } catch (err) {
+                lastError = String(err);
+              }
+              core.warning(`Attempt ${attempt} failed: ${lastError}`);
+              if (attempt < 3) {
+                await new Promise((r) => { setTimeout(r, 5000); });
+              }
+            }
+            core.setFailed(
+              `Failed to deliver Teams notification: ${lastError}`,
+            );

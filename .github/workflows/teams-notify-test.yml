@@ -1,0 +1,89 @@
+---
+name: Teams notification — manual test
+
+# On-demand check that the Teams release notification plumbing works end to end
+# FROM THE RUNNER (validates the TEAMS_WEBHOOK_URL secret + the self-hosted
+# runner's network egress to the Teams webhook). The real release notification
+# lives in release.yml (job: notify-teams); this only posts a clearly-labelled
+# test card and never fires automatically.
+#
+# Run it from: Actions → "Teams notification — manual test" → Run workflow.
+
+"on":
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test-teams:
+    name: Send a test card to Teams
+    runs-on: self-hosted
+    steps:
+      - name: Post test card
+        shell: bash
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TEAMS_WEBHOOK_URL:-}" ]; then
+            echo "::error::TEAMS_WEBHOOK_URL secret is not set." >&2
+            exit 1
+          fi
+          # Static payload — no dynamic content, so no escaping concerns.
+          read -r -d '' PAYLOAD <<'JSON' || true
+          {
+            "type": "message",
+            "attachments": [{
+              "contentType": "application/vnd.microsoft.card.adaptive",
+              "content": {
+                "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                "type": "AdaptiveCard",
+                "version": "1.4",
+                "msteams": {"width": "Full"},
+                "body": [
+                  {
+                    "type": "ColumnSet",
+                    "columns": [
+                      {"type": "Column", "width": "auto",
+                       "verticalContentAlignment": "Center",
+                       "items": [{"type": "TextBlock", "text": "🛠️",
+                                  "size": "ExtraLarge"}]},
+                      {"type": "Column", "width": "stretch", "items": [
+                        {
+                          "type": "TextBlock",
+                          "text": "mockCMMS",
+                          "weight": "Bolder",
+                          "size": "Large",
+                          "spacing": "None"
+                        },
+                        {
+                          "type": "TextBlock",
+                          "text": "Test notification",
+                          "isSubtle": true,
+                          "spacing": "None"
+                        }
+                      ]}
+                    ]
+                  },
+                  {
+                    "type": "TextBlock",
+                    "wrap": true,
+                    "text": "mockCMMS Teams notifier test OK."
+                  }
+                ]
+              }
+            }]
+          }
+          JSON
+          code=$(curl -sS -o /tmp/teams_resp -w '%{http_code}' \
+            -X POST "$TEAMS_WEBHOOK_URL" \
+            -H 'Content-Type: application/json' \
+            -d "$PAYLOAD")
+          echo "Teams responded: HTTP ${code}"
+          cat /tmp/teams_resp || true
+          if [ "$code" != "200" ] && [ "$code" != "202" ]; then
+            echo "::error::Teams rejected the test card (HTTP ${code})." >&2
+            exit 1
+          fi
+          echo "Test card delivered."
