@@ -1,16 +1,28 @@
 ---
 name: Teams notification — manual test
 
-# On-demand check that the Teams release notification plumbing works end to end
-# FROM THE RUNNER (validates the TEAMS_WEBHOOK_URL secret + the self-hosted
-# runner's network egress to the Teams webhook). The real release notification
-# lives in release.yml (job: notify-teams); this only posts a clearly-labelled
-# test card and never fires automatically.
+# On-demand check that the Teams notification plumbing works end to end FROM
+# THE RUNNER (validates the chosen webhook secret + the self-hosted runner's
+# network egress to Teams). The real release notification lives in release.yml
+# (job: notify-teams); this only posts a clearly-labelled test card and never
+# fires automatically.
+#
+# Pick the destination with the "target" input:
+#   - test (default) -> TEAMS_WEBHOOK_URL_TEST  (your test channel)
+#   - production      -> TEAMS_WEBHOOK_URL       (the management chat)
 #
 # Run it from: Actions → "Teams notification — manual test" → Run workflow.
 
 "on":
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which Teams webhook to post the test card to"
+        type: choice
+        options:
+          - test
+          - production
+        default: test
 
 permissions:
   contents: read
@@ -23,13 +35,23 @@ jobs:
       - name: Post test card
         shell: bash
         env:
+          TARGET: ${{ inputs.target }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
         run: |
           set -euo pipefail
-          if [ -z "${TEAMS_WEBHOOK_URL:-}" ]; then
-            echo "::error::TEAMS_WEBHOOK_URL secret is not set." >&2
+          if [ "${TARGET:-test}" = "production" ]; then
+            URL="${TEAMS_WEBHOOK_URL:-}"
+            LABEL="production"
+          else
+            URL="${TEAMS_WEBHOOK_URL_TEST:-}"
+            LABEL="test"
+          fi
+          if [ -z "${URL:-}" ]; then
+            echo "::error::Webhook secret for ${LABEL} is not set." >&2
             exit 1
           fi
+          echo "Posting test card to ${LABEL} Teams webhook."
           # Static payload — no dynamic content, so no escaping concerns.
           read -r -d '' PAYLOAD <<'JSON' || true
           {
@@ -77,7 +99,7 @@ jobs:
           }
           JSON
           code=$(curl -sS -o /tmp/teams_resp -w '%{http_code}' \
-            -X POST "$TEAMS_WEBHOOK_URL" \
+            -X POST "$URL" \
             -H 'Content-Type: application/json' \
             -d "$PAYLOAD")
           echo "Teams responded: HTTP ${code}"

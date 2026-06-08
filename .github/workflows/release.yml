@@ -5,7 +5,15 @@ name: Release
   push:
     branches:
       - main
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Teams webhook for a manual release-card preview"
+        type: choice
+        options:
+          - test
+          - production
+        default: test
 
 permissions:
   contents: write
@@ -350,7 +358,14 @@ jobs:
   notify-teams:
     name: Post release card to Teams
     needs: [release-please, build-portable]
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    # Real releases (push) post to production after a successful portable
+    # build. A manual workflow_dispatch previews the latest release card on
+    # the chosen channel (test by default) without needing a fresh build.
+    if: >-
+      ${{ !cancelled() && needs.release-please.result == 'success' &&
+      ((needs.release-please.outputs.release_created == 'true' &&
+      needs.build-portable.result == 'success') ||
+      github.event_name == 'workflow_dispatch') }}
     runs-on: self-hosted
     permissions:
       contents: read
@@ -361,7 +376,9 @@ jobs:
       - name: Build and send the Teams release card
         uses: actions/github-script@v7
         env:
+          TARGET: ${{ inputs.target }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -369,22 +386,55 @@ jobs:
             const https = require('https');
             const { URL } = require('url');
 
-            const webhook = process.env.TEAMS_WEBHOOK_URL;
+            // Real release (push) -> production. Manual dispatch -> chosen
+            // channel (test by default) so formatting can be previewed.
+            const isDispatch = context.eventName === 'workflow_dispatch';
+            const target = isDispatch
+              ? (process.env.TARGET || 'test')
+              : 'production';
+            const webhook = target === 'production'
+              ? process.env.TEAMS_WEBHOOK_URL
+              : process.env.TEAMS_WEBHOOK_URL_TEST;
             if (!webhook) {
-              core.setFailed('TEAMS_WEBHOOK_URL secret is not set.');
+              core.setFailed(
+                `Teams webhook secret for "${target}" is not set.`,
+              );
               return;
             }
+            core.info(`Posting release card to ${target} webhook.`);
+            const subtitle = target === 'production'
+              ? 'New release published'
+              : 'Release card preview';
 
             const { owner, repo } = context.repo;
             const tag = process.env.TAG;
 
-            // Fetch the published release for full notes + attached assets.
-            const release = await github.rest.repos.getReleaseByTag({
-              owner, repo, tag,
-            });
-            const rel = release.data;
+            // A real release passes its tag; a manual preview has none, so
+            // fall back to the latest published release for full notes +
+            // attached assets.
+            let rel;
+            if (tag) {
+              const r = await github.rest.repos.getReleaseByTag({
+                owner, repo, tag,
+              });
+              rel = r.data;
+            } else {
+              try {
+                const r = await github.rest.repos.getLatestRelease({
+                  owner, repo,
+                });
+                rel = r.data;
+              } catch (err) {
+                core.setFailed(
+                  'No published release found to preview. Cut a release ' +
+                  'first, then re-run this preview.',
+                );
+                return;
+              }
+            }
 
-            const name = rel.name || tag;
+            const relTag = rel.tag_name || tag;
+            const name = rel.name || relTag;
             const url = rel.html_url;
             const author = (rel.author && rel.author.login) || 'release-please';
             let notes = (rel.body || '').trim();
@@ -456,7 +506,7 @@ jobs:
                             },
                             {
                               type: 'TextBlock',
-                              text: 'New release published',
+                              text: subtitle,
                               isSubtle: true,
                               spacing: 'None',
                             },
@@ -468,7 +518,7 @@ jobs:
                       type: 'FactSet',
                       facts: [
                         { title: 'Release', value: name },
-                        { title: 'Version', value: tag },
+                        { title: 'Version', value: relTag },
                         { title: 'Published by', value: author },
                         { title: 'Repository', value: `${owner}/${repo}` },
                       ],

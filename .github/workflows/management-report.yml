@@ -1,0 +1,272 @@
+---
+name: Weekly Management Report
+
+# Management-focused, low-noise status report for the Teams group chat.
+# Instead of a message per event, this posts ONE summary every Friday at
+# 14:00 Europe/Berlin covering the last 7 days:
+#   - Completed work  -> pull requests MERGED in the window
+#   - Incoming work   -> issues OPENED in the window
+#
+# Delivery is an Adaptive Card via the Teams "Workflows" incoming webhook
+# (secret: TEAMS_WEBHOOK_URL). Teams rejects legacy MessageCard/raw
+# payloads (HTTP 403), so the message MUST be an Adaptive Card.
+#
+# DST-correct timing: GitHub cron is UTC-only, so we fire at both 12:00
+# and 13:00 UTC on Fridays and let a guard inside the job deliver only
+# when it is exactly 14:00 in Europe/Berlin. This keeps the report at
+# 14:00 Berlin year-round (12:00 UTC in summer, 13:00 UTC in winter).
+
+"on":
+  schedule:
+    - cron: "0 12 * * 5"
+    - cron: "0 13 * * 5"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which Teams webhook to post to (manual runs)"
+        type: choice
+        options:
+          - test
+          - production
+        default: test
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  weekly-report:
+    name: Post weekly report to Teams
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Build and send the weekly Teams report
+        uses: actions/github-script@v7
+        env:
+          TARGET: ${{ inputs.target }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const https = require('https');
+            const { URL } = require('url');
+
+            // Manual runs default to the test channel; the scheduled Friday
+            // run always posts to production.
+            const isDispatch = context.eventName === 'workflow_dispatch';
+            const target = isDispatch
+              ? (process.env.TARGET || 'test')
+              : 'production';
+            const webhook = target === 'production'
+              ? process.env.TEAMS_WEBHOOK_URL
+              : process.env.TEAMS_WEBHOOK_URL_TEST;
+            if (!webhook) {
+              core.setFailed(
+                `Teams webhook secret for "${target}" is not set.`,
+              );
+              return;
+            }
+            core.info(`Posting weekly report to ${target} webhook.`);
+            const subtitle = target === 'production'
+              ? 'Weekly status report'
+              : 'Weekly status report (test preview)';
+
+            // DST guard: on scheduled runs deliver only at 14:00 Berlin.
+            // Manual (workflow_dispatch) runs always proceed.
+            if (context.eventName === 'schedule') {
+              const berlinHour = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Europe/Berlin',
+                hour: '2-digit',
+                hour12: false,
+              }).format(new Date());
+              if (berlinHour !== '14') {
+                core.info(
+                  `Berlin hour is ${berlinHour}, not 14 — ` +
+                  'skipping this scheduled run (DST guard).',
+                );
+                return;
+              }
+            }
+
+            const { owner, repo } = context.repo;
+            const repoFull = `${owner}/${repo}`;
+            const serverUrl = process.env.GITHUB_SERVER_URL ||
+              'https://github.com';
+
+            const now = new Date();
+            const sinceDate = new Date(
+              now.getTime() - 7 * 24 * 60 * 60 * 1000,
+            );
+            const since = sinceDate.toISOString().slice(0, 10);
+            const today = now.toISOString().slice(0, 10);
+
+            // Search is available on GHES and avoids manual pagination
+            // edge cases. paginate() returns the flattened items array.
+            const search = async (q) =>
+              github.paginate(
+                github.rest.search.issuesAndPullRequests,
+                { q, per_page: 100 },
+              );
+
+            const mergedPrs = await search(
+              `repo:${repoFull} is:pr is:merged merged:>=${since}`,
+            );
+            const newIssues = await search(
+              `repo:${repoFull} is:issue created:>=${since}`,
+            );
+
+            // Render each entry as a clickable, management-readable line.
+            const MAX_BODY = 18000;
+            const renderList = (items) => {
+              if (!items.length) {
+                return '_None this week._';
+              }
+              const lines = items.map((it) => {
+                const closed = it.state === 'closed' ? ' _(closed)_' : '';
+                return `- [#${it.number}](${it.html_url}) ` +
+                  `${it.title}${closed}`;
+              });
+              let text = lines.join('\n\n');
+              if (text.length > MAX_BODY) {
+                text = text.slice(0, MAX_BODY).trimEnd() +
+                  '\n\n… (list trimmed — open the repository for the rest)';
+              }
+              return text;
+            };
+
+            const prsText = renderList(mergedPrs);
+            const issuesText = renderList(newIssues);
+
+            const facts = [
+              { title: 'Reporting period', value: `${since} → ${today}` },
+              { title: 'Completed (merged PRs)', value:
+                String(mergedPrs.length) },
+              { title: 'Incoming (new issues)', value:
+                String(newIssues.length) },
+              { title: 'Repository', value: repoFull },
+            ];
+
+            const card = {
+              type: 'message',
+              attachments: [{
+                contentType: 'application/vnd.microsoft.card.adaptive',
+                content: {
+                  $schema:
+                    'http://adaptivecards.io/schemas/adaptive-card.json',
+                  type: 'AdaptiveCard',
+                  version: '1.4',
+                  msteams: { width: 'Full' },
+                  body: [
+                    {
+                      type: 'ColumnSet',
+                      columns: [
+                        {
+                          type: 'Column',
+                          width: 'auto',
+                          verticalContentAlignment: 'Center',
+                          items: [{
+                            type: 'TextBlock',
+                            text: '🛠️',
+                            size: 'ExtraLarge',
+                          }],
+                        },
+                        {
+                          type: 'Column',
+                          width: 'stretch',
+                          items: [
+                            {
+                              type: 'TextBlock',
+                              text: 'mockCMMS',
+                              weight: 'Bolder',
+                              size: 'Large',
+                              spacing: 'None',
+                            },
+                            {
+                              type: 'TextBlock',
+                              text: subtitle,
+                              isSubtle: true,
+                              spacing: 'None',
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    { type: 'FactSet', facts },
+                    {
+                      type: 'TextBlock',
+                      text: '✅ Completed this week (merged PRs)',
+                      weight: 'Bolder',
+                      spacing: 'Medium',
+                      wrap: true,
+                    },
+                    { type: 'TextBlock', text: prsText, wrap: true },
+                    {
+                      type: 'TextBlock',
+                      text: '📥 Incoming this week (new issues)',
+                      weight: 'Bolder',
+                      spacing: 'Medium',
+                      wrap: true,
+                    },
+                    { type: 'TextBlock', text: issuesText, wrap: true },
+                  ],
+                  actions: [
+                    {
+                      type: 'Action.OpenUrl',
+                      title: 'Open repository',
+                      url: `${serverUrl}/${repoFull}`,
+                    },
+                  ],
+                },
+              }],
+            };
+
+            const data = JSON.stringify(card);
+            const target = new URL(webhook);
+
+            const post = () => new Promise((resolve, reject) => {
+              const req = https.request({
+                hostname: target.hostname,
+                path: target.pathname + target.search,
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(data),
+                },
+              }, (res) => {
+                let buf = '';
+                res.on('data', (chunk) => { buf += chunk; });
+                res.on('end', () => resolve({
+                  status: res.statusCode, body: buf,
+                }));
+              });
+              req.on('error', reject);
+              req.write(data);
+              req.end();
+            });
+
+            let lastError = '';
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const res = await post();
+                core.info(`Attempt ${attempt}: HTTP ${res.status}`);
+                if (res.status === 200 || res.status === 202) {
+                  core.info('Weekly report delivered.');
+                  return;
+                }
+                lastError = `HTTP ${res.status}: ${res.body}`;
+              } catch (err) {
+                lastError = String(err);
+              }
+              core.warning(`Attempt ${attempt} failed: ${lastError}`);
+              if (attempt < 3) {
+                await new Promise((r) => { setTimeout(r, 5000); });
+              }
+            }
+            core.setFailed(
+              `Failed to deliver weekly report: ${lastError}`,
+            );
