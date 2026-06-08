@@ -411,7 +411,22 @@ def seed_databases() -> None:
 
 
 def create_launcher_scripts() -> None:
-    """Create batch launcher scripts."""
+    """Create batch launcher scripts.
+
+    The launcher is UTF-8 (no BOM) with ``chcp 65001`` so the emoji render
+    correctly, and it is written with **explicit CRLF** line endings.
+
+    Root cause of the historical "garbled batch" bug: cmd.exe parses a ``.bat``
+    file by seeking through it using byte offsets, and on a **LF-only** file that
+    contains multibyte UTF-8 characters that pointer desyncs, so cmd resumes
+    mid-line on later commands and drops their leading characters (``echo`` ->
+    ``ho``, ``PYTHONPATH`` -> ``THONPATH``). The same emoji worked for years
+    while builds ran on Windows because ``Path.write_text`` translated newlines
+    to CRLF there; moving the build to a Linux CI runner started emitting bare
+    LF and triggered the bug. Forcing CRLF here makes the output correct
+    regardless of the build host OS. A UTF-8 BOM is intentionally NOT written
+    because it would corrupt the first command line (``@echo off``).
+    """
     print_step("Creating Launcher Scripts")
 
     # START script
@@ -443,7 +458,12 @@ echo ⏹️  Server terminated.
 echo 🚪 Press any key to close this window.
 pause > nul
 """
-    start_script.write_text(start_content, encoding="utf-8")
+    # Force CRLF and UTF-8 (no BOM) regardless of the build host OS so cmd.exe
+    # parses the multibyte (emoji) lines without desyncing its file pointer.
+    # Normalise to LF first so the result is exact CRLF even if this source file
+    # is ever checked out with CRLF endings (git autocrlf), never "\r\r\n".
+    crlf_content = start_content.replace("\r\n", "\n").replace("\n", "\r\n")
+    start_script.write_bytes(crlf_content.encode("utf-8"))
     print(f"✅ Created: {start_script.name}")
 
 

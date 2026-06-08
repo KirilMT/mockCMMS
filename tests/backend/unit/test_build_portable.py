@@ -460,6 +460,41 @@ class TestFileCreators:
         assert "mockCMMS" in content
         assert "python.exe" in content
 
+    def test_launcher_uses_crlf_line_endings(self, tmp_path, monkeypatch):
+        """The launcher must use CRLF regardless of the build host OS.
+
+        cmd.exe desyncs its batch-file pointer on a LF-only file that contains
+        multibyte (emoji) characters, dropping leading characters of later
+        commands (``echo`` -> ``ho``). Builds on Linux CI would otherwise emit
+        bare LF, so CRLF is forced explicitly.
+        """
+        monkeypatch.setattr(bp, "BUILD_DIR", tmp_path)
+        bp.create_launcher_scripts()
+        raw = (tmp_path / "START_mockCMMS.bat").read_bytes()
+        assert b"\r\n" in raw
+        # No bare LF (every LF must be preceded by CR).
+        assert b"\n" not in raw.replace(b"\r\n", b"")
+        # No double CR (guards the LF-normalise-then-CRLF conversion).
+        assert b"\r\r" not in raw
+        # No bare CR (every CR must be followed by LF).
+        assert b"\r" not in raw.replace(b"\r\n", b"")
+
+    def test_launcher_is_utf8_without_bom(self, tmp_path, monkeypatch):
+        """The launcher keeps emoji via UTF-8 but must NOT carry a BOM.
+
+        A UTF-8 BOM would corrupt the first command line (``@echo off``), so the
+        file is UTF-8 with ``chcp 65001`` and no BOM.
+        """
+        monkeypatch.setattr(bp, "BUILD_DIR", tmp_path)
+        bp.create_launcher_scripts()
+        raw = (tmp_path / "START_mockCMMS.bat").read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf")  # no UTF-8 BOM
+        assert raw.startswith(b"@echo off")
+        content = raw.decode("utf-8")  # valid UTF-8
+        assert "chcp 65001" in content
+        # Emoji are intentionally preserved in the launcher banner.
+        assert "🧰" in content
+
     def test_create_readme(self, tmp_path, monkeypatch):
         """Should create README.txt with instructions."""
         monkeypatch.setattr(bp, "BUILD_DIR", tmp_path)
