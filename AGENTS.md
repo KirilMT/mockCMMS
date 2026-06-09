@@ -276,8 +276,9 @@ Or just run: `python scripts/format_code.py`
 - **Conventional Commits:** `type(scope): description` (e.g., `fix(ui): resolve overflow in MO modal`)
 - **Pull Request Titles:** Must strictly follow Conventional Commits (e.g., `feat(ui): ...`). Using the `--fill` flag with `gh pr create` often defaults to the raw branch name, breaking the `Validate PR Title` CI check. Always manually specify `--title "type(scope): msg"`.
 - **Feature branches:** Never commit to `main`. Use `type/feature-name`.
-- **New branches:** Always use `gh pr create --title "type(scope): msg" --body "..."` to push. NEVER `git push -u`.
-- **Tracked branches:** Use `git push` normally.
+- **New branches (no upstream):** push first, then open the PR — `git push -u origin HEAD` then `gh pr create --title "type(scope): msg" --body "..."`. Do **not** rely on `gh pr create` to push: it only pushes via an interactive prompt (which AI agents / CI cannot answer), and `--head` disables pushing — so it fails on an unpushed branch. Always open the PR immediately after the push so no orphan branch is left.
+- **Tracked branches:** Use `git push` normally (then `gh pr create` only if no PR exists yet).
+- **Multiple remotes:** be explicit — `git push -u origin HEAD` and `gh pr create --repo <owner>/<repo> ...`.
 - **Pre-commit hooks** are enabled: Unified validation (format + lint + targeted tests).
 
 > For the full commit workflow procedure, see **Skill: `commit-workflow`**.
@@ -452,4 +453,4 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_

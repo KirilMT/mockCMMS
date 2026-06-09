@@ -132,22 +132,32 @@ Body text here..."
 del temp_diff_output.txt
 ```
 
-## Step 9: Push
+## Step 9: Push, then open the PR
 
-Check if your branch is tracked:
+Check if your branch is tracked. The first command is script-friendly for AI
+agents / CI (it errors with "no upstream configured" when untracked):
 
 ```bash
-git branch -vv
+git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null || echo "UNTRACKED"
+git branch -vv   # human-readable alternative — look for [origin/...]
 ```
 
-| Branch Status                     | Action           | Command                                                                                |
-| --------------------------------- | ---------------- | -------------------------------------------------------------------------------------- |
-| **Untracked** (no `[origin/...]`) | Create PR & Push | `gh pr create --title "type(scope): message" --body "..." --base main --head <branch>` |
-| **Tracked** (has `[origin/...]`)  | Push Updates     | `git push`                                                                             |
+| Branch Status                     | Action                | Commands                                                                                                                       |
+| --------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Untracked** (no `[origin/...]`) | Push **then** open PR | `git push -u origin HEAD` &nbsp;➜&nbsp; `gh pr create --title "type(scope): message" --body "..." --base main --head <branch>` |
+| **Tracked** (has `[origin/...]`)  | Push Updates          | `git push` (then `gh pr create` only if no PR exists yet)                                                                      |
+
+> ⚠️ **`gh pr create` does NOT push for you.** On an unpushed branch it only
+> offers to push via an **interactive prompt** (which an AI agent / CI cannot
+> answer), and `--head` **disables pushing entirely** — so it fails with
+> "No commits between main and <branch>". **Always `git push -u origin HEAD`
+> first, then `gh pr create`.** With multiple remotes, add `--repo <owner>/<repo>`.
 
 > ⚠️ **CRITICAL RULE FOR PRs:** When creating a Pull Request, the PR Title **MUST strictly follow Conventional Commits** (e.g., `feat(ui): ...`). Do **NOT** use the `--fill` flag, as it will often use the raw branch name (e.g. `investigate/release-formatting`) for the PR title, which will cause the GitHub Action "Validate PR Title" to fail! Always manually specify the `--title`!
 
-**⚠️ NEVER** use `git push -u origin <branch>` for new branches — it creates orphan branches with no PR.
+> **Why push first?** The old "never `git push -u`" rule only aimed to prevent
+> **orphan branches** (a pushed branch with no PR). The robust fix is to open the
+> PR **immediately after** pushing — never to skip the push.
 
 **NOTE:** `git push` requires user approval — do NOT set `SafeToAutoRun=true`.
 
@@ -185,4 +195,4 @@ The following commit types are supported and recognized by changelog generation:
 
 **Use only these types in your commit messages.**
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_

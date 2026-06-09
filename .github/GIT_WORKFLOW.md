@@ -6,18 +6,26 @@ are properly managed.
 
 ---
 
-> **⚠️ CRITICAL RULE: NEW BRANCHES REQUIRE A PULL REQUEST**
+> **⚠️ CRITICAL RULE: PUSH FIRST, THEN OPEN THE PR**
 >
-> When you create a **new local branch** that does not exist on GitHub yet:
+> `gh pr create` does **not** reliably push your branch. When a branch has no
+> upstream yet, `gh` only offers to push through an **interactive prompt** — which
+> an AI agent or CI job (non-interactive) cannot answer — and passing `--head`
+> **disables pushing entirely**. So running `gh pr create` on an unpushed branch
+> fails (`pull request create failed ... No commits between main and <branch>`),
+> forcing the wasteful retry loop: _create → fail → push → create again_.
 >
-> - **NEVER** use `git push -u origin <branch>` to push it directly
-> - **ALWAYS** use `gh pr create` to push AND create a PR in one step
+> **Always check tracking first, then act:**
 >
-> When you are on a branch that **already tracks a remote branch** (you see `[origin/...]` in `git branch -vv`):
+> - **New branch (no upstream):** run `git push -u origin HEAD` **first**, then
+>   `gh pr create ...`.
+> - **Tracked branch** (you see `[origin/...]` in `git branch -vv`): run
+>   `git push`, then `gh pr create` only if no PR exists yet.
 >
-> - You can use `git push` normally to push additional commits
->
-> **Why?** Pushing a new branch without a PR leaves orphan branches on GitHub with no review process.
+> **Why two steps?** The earlier "never `git push -u`" rule existed only to
+> prevent **orphan branches** (a branch pushed with no PR). The robust fix is not
+> to avoid pushing — it is to **always open the PR immediately after pushing a new
+> branch**, so the branch is never left without review.
 
 ## 1. Initial Setup (First Time on a New Machine)
 
@@ -131,39 +139,55 @@ git merge main
 
 It is **critical** to check whether your branch is already linked to a remote branch.
 
-1. **Check tracking status:**
+1. **Check tracking status** (either command works; the first is script-friendly
+   for AI agents / CI):
 
    ```sh
+   # Prints the upstream (e.g. origin/feature-branch) or errors with
+   # "no upstream configured for branch ..." when the branch is untracked.
+   git rev-parse --abbrev-ref --symbolic-full-name @{u}
+
+   # Human-readable alternative — look for the [origin/...] marker.
    git branch -vv
    ```
 
    **How to interpret the output:**
-   - **Tracked (Can push directly):** You will see the remote branch in brackets.
+   - **Tracked (already on the remote):** the upstream prints, or you see the
+     remote branch in brackets.
      _Example:_ `* feature-branch  1234567 [origin/feature-branch] Commit message`
-   - **Untracked (Must create PR):** You will **NOT** see any `[origin/...]` reference.
+   - **Untracked (not on the remote yet):** the command errors with
+     "no upstream configured", or you see **NO** `[origin/...]` reference.
      _Example:_ `* feature-branch  1234567 Commit message`
 
 2. **Decision Tree:**
 
-   | Branch Status                     | Action Required                            |
-   | --------------------------------- | ------------------------------------------ |
-   | **Untracked** (no `[origin/...]`) | Use `gh pr create` - creates branch AND PR |
-   | **Tracked** (has `[origin/...]`)  | Use `git push` - pushes to existing remote |
+   | Branch Status                     | Action Required                                            |
+   | --------------------------------- | ---------------------------------------------------------- |
+   | **Untracked** (no `[origin/...]`) | `git push -u origin HEAD` **first**, _then_ `gh pr create` |
+   | **Tracked** (has `[origin/...]`)  | `git push`, _then_ `gh pr create` only if no PR exists yet |
 
 **Step 3.5: Push to GitHub**
 
-**Option A: New Branch (Untracked) → Create PR**
+**Option A: New Branch (Untracked) → Push first, then create the PR**
 
-⚠️ **NEVER use `git push -u origin <branch>` for new branches!**
+`gh pr create` will **not** push an unpushed branch non-interactively, so push it
+yourself first, then open the PR:
 
 ```sh
-# This pushes the branch AND creates the PR in one step
+# 1. Push the new branch and set its upstream to origin.
+git push -u origin HEAD
+
+# 2. Open the PR (the branch now exists on the remote).
 # ⚠️ Ensure the PR Title strictly follows Conventional Commits! Do NOT use --fill.
 gh pr create --base main --head <your-branch-name> --title "feat(scope): your descriptive title" --body "Your detailed PR body"
 
 # Or create as draft if not ready for review
 gh pr create --base main --head <your-branch-name> --title "feat(scope): your descriptive title" --body "Your detailed PR body" --draft
 ```
+
+> 💡 With more than one remote configured, always be explicit:
+> `git push -u origin HEAD` (push) and `gh pr create --repo <owner>/<repo> ...`
+> (PR target).
 
 **Option B: Existing Branch (Tracked) → Push Updates**
 
@@ -218,6 +242,9 @@ If you haven't created a Pull Request yet (e.g., you were working on an existing
 **Step 5.1: Create Pull Request via CLI (Recommended)**
 
 ```sh
+# Ensure the branch is on the remote first (no-op if already pushed).
+git push -u origin HEAD
+
 # Create the PR if not already done
 # ⚠️ Ensure the PR Title strictly follows Conventional Commits! Do NOT use --fill.
 gh pr create --base main --head <your-branch-name> --title "feat(scope): your descriptive title" --body "Your detailed PR body"
@@ -375,4 +402,4 @@ Detailed body describing the change.
 
 See `.github/CONTRIBUTING.md` for the full commit message structure and release process.
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_
