@@ -159,6 +159,27 @@ git branch -vv   # human-readable alternative — look for [origin/...]
 > **orphan branches** (a pushed branch with no PR). The robust fix is to open the
 > PR **immediately after** pushing — never to skip the push.
 
+### Before pushing: check for cross-branch file overlap
+
+Avoid creating a merge conflict for a file another unmerged branch already edits —
+pay extra attention to **shared, frequently-edited files** that many tasks touch
+(core/shared `src/` modules, services, shared configs, governance docs, agent
+skills, and the like):
+
+```bash
+git diff --name-only main...HEAD                       # files this branch changes
+gh pr list --repo mntc-biw/mockCMMS --state open --limit 100 \
+  --json number,headRefName,files \
+  --jq '.[] | {number, headRefName, files: [.files[].path]}'  # other open PRs' files
+```
+
+If a changed file overlaps an unmerged branch, **coordinate merge order** (merge
+the dependency first) or **rebase** onto it before merging.
+
+> ⚠️ collab does **not** catch this: locks are keyed on `file_path`,
+> identity-scoped, and branch-agnostic, so same-author cross-branch overlap is
+> invisible to it. It is a **git** concern, not a lock concern.
+
 **NOTE:** `git push` requires user approval — do NOT set `SafeToAutoRun=true`.
 
 ## Pre-Commit Checklist

@@ -26,7 +26,28 @@ description: Use when scaffolding a new feature, adding a new modular app, or im
 3. **Claim the issue** — assign yourself, add to the [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1) board with **Status → In Progress**.
 4. Outline the implementation plan with exact files.
 5. **Check constraints** — review AGENTS.md boundaries (immutable config, import rules, etc.).
-6. **Create a feature branch** — `git checkout -b feat/issue-<N>-desc` (or `feat/<N>-desc` — the issue number `<N>` must be present).
+6. **Check for cross-branch file overlap (avoid future merge conflicts)** — before
+   creating the branch, list the files the task will touch, paying extra attention
+   to **shared, frequently-edited files** that many tasks touch (core/shared
+   `src/` modules, services, shared configs, governance docs, agent skills, …).
+   Check whether another **unmerged** branch / open PR already edits them:
+
+   ```bash
+   gh pr list --repo mntc-biw/mockCMMS --state open --limit 100 \
+     --json number,headRefName,files \
+     --jq '.[] | {number, headRefName, files: [.files[].path]}'
+   ```
+
+   If a file you plan to edit overlaps an unmerged branch:
+   - **Branch off that branch** (stacked: `git checkout <other-branch>; git checkout -b <new>`), or
+   - plan to **rebase** onto it / sequence the merges, so you do not create a guaranteed conflict.
+
+   > ⚠️ **collab will NOT warn you about this.** Its locks are keyed on `file_path`,
+   > are identity-scoped, and are **branch-agnostic** — a single author editing the
+   > same file on two branches is invisible to it (you cannot lock yourself out).
+   > Same-author cross-branch divergence is a **git** concern, not a lock concern.
+
+7. **Create a feature branch** — `git checkout -b feat/issue-<N>-desc` (or `feat/<N>-desc` — the issue number `<N>` must be present).
 
 > **Issue-First Rule:** If no GitHub Issue exists for this task, create it **before** writing any code. The issue number is used in the branch name and the commit message (`Closes #<N>`).
 
@@ -134,4 +155,4 @@ Follow Skill: `commit-workflow`.
 - CSRF tokens required on all new forms.
 - No hardcoded values — use `.env` for configuration.
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_
