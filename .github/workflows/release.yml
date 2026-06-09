@@ -350,7 +350,9 @@ jobs:
       # build (which bundles requirements.txt) is not bloated by them.
       - name: Install release-report dependencies
         shell: bash
-        run: python -m pip install reportlab==4.5.1 Pillow==12.2.0
+        run: >-
+          python -m pip install reportlab==4.5.1 Pillow==12.2.0
+          markdown-it-py==4.2.0
 
       # Gather release metadata + the PRs merged since the previous release
       # (and any in-repo screenshots) into a JSON file for the PDF renderer.
