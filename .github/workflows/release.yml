@@ -14,6 +14,10 @@ name: Release
           - test
           - production
         default: test
+      release_pr:
+        description: "Preview notes from a release PR # (no publish)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -557,6 +561,7 @@ jobs:
     runs-on: self-hosted
     permissions:
       contents: read
+      pull-requests: read
     steps:
       # github-script is already used (and resolves) on this Enterprise Server.
       # octokit auto-targets this GHES API; the Teams POST uses Node's built-in
@@ -568,6 +573,7 @@ jobs:
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
           TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_PR: ${{ inputs.release_pr }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -596,12 +602,36 @@ jobs:
 
             const { owner, repo } = context.repo;
             const tag = process.env.TAG;
+            const previewPr = (process.env.RELEASE_PR || '').trim();
 
-            // A real release passes its tag; a manual preview has none, so
-            // fall back to the latest published release for full notes +
-            // attached assets.
+            // Resolution order:
+            //  1) RELEASE_PR set -> preview the unreleased notes straight
+            //     from a release-please PR (no merge/publish needed).
+            //  2) A real release passes its TAG.
+            //  3) Otherwise fall back to the latest published release.
             let rel;
-            if (tag) {
+            if (previewPr) {
+              const pr = await github.rest.pulls.get({
+                owner, repo, pull_number: Number(previewPr),
+              });
+              const verMatch = (pr.data.title || '')
+                .match(/(\d+\.\d+\.\d+)/);
+              const ver = verMatch ? verMatch[1] : '';
+              // Strip release-please's robot preamble and footer,
+              // leaving just the changelog section for the card.
+              const prBody = (pr.data.body || '')
+                .replace(/^[\s\S]*?\n-{3,}\s*\n/, '')
+                .replace(/\n-{3,}\s*\nThis PR was generated[\s\S]*$/, '')
+                .trim();
+              rel = {
+                tag_name: ver ? `v${ver}` : `PR #${previewPr}`,
+                html_url: pr.data.html_url,
+                author: { login: 'release-please' },
+                body: prBody,
+                assets: [],
+              };
+              core.info(`Previewing notes from PR #${previewPr}.`);
+            } else if (tag) {
               const r = await github.rest.repos.getReleaseByTag({
                 owner, repo, tag,
               });
@@ -633,6 +663,11 @@ jobs:
               /^#{1,6}\s+\[?v?\d+\.\d+\.\d+[^\n]*\n+/,
               '',
             ).trim();
+            // Demote section headings (e.g. '### Bug Fixes') to bold so
+            // the card's 'Release notes' heading stays the visual parent.
+            // Markdown headings render larger than it in Teams otherwise,
+            // inverting the parent/child hierarchy.
+            notes = notes.replace(/^#{1,6}\s+(.*)$/gm, '**$1**');
             if (!notes) {
               notes = '_No release notes were provided._';
             }

@@ -84,6 +84,7 @@ jobs:
           TARGET: ${{ inputs.target }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
           TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
+          TEAMS_USER_DOMAIN: ${{ vars.TEAMS_USER_DOMAIN }}
           GRAPHQL_URL: ${{ github.graphql_url }}
           PROJECT_TOKEN: >-
             ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -188,6 +189,25 @@ jobs:
               }
             }`;
 
+            // Single-select field option orders (Status / Priority /
+            // Component / Issue type) so the report mirrors the board's
+            // exact ordering instead of hard-coded guesses.
+            const gqlFieldsQuery = `
+            query($org: String!, $number: Int!) {
+              organization(login: $org) {
+                projectV2(number: $number) {
+                  fields(first: 40) {
+                    nodes {
+                      ... on ProjectV2SingleSelectField {
+                        name
+                        options { name }
+                      }
+                    }
+                  }
+                }
+              }
+            }`;
+
             // Raw GraphQL POST to the correct GHES endpoint. octokit's
             // baseUrl can mangle the GHES /graphql path, so post directly.
             const gqlPost = (body) => new Promise((resolve, reject) => {
@@ -216,9 +236,28 @@ jobs:
             });
 
             const projMap = new Map();
+            const fieldOptions = {};
             let projectAvailable = false;
             if (projectToken && graphqlUrl) {
               try {
+                const fRes = await gqlPost(JSON.stringify({
+                  query: gqlFieldsQuery,
+                  variables: { org: owner, number: PROJECT_NUMBER },
+                }));
+                if (fRes.status === 200) {
+                  const fJson = JSON.parse(fRes.body);
+                  if (fJson.errors) {
+                    throw new Error(JSON.stringify(fJson.errors));
+                  }
+                  const fNodes = (((fJson.data || {})
+                    .organization || {}).projectV2 || {}).fields;
+                  for (const f of (fNodes && fNodes.nodes) || []) {
+                    if (f && f.name && f.options) {
+                      fieldOptions[f.name] =
+                        f.options.map((o) => o.name);
+                    }
+                  }
+                }
                 let cursor = null;
                 for (let page = 0; page < 20; page++) {
                   const body = JSON.stringify({
@@ -268,8 +307,19 @@ jobs:
                   }
                   cursor = items.pageInfo.endCursor;
                 }
-                projectAvailable = true;
+                // Only treat the project as usable when items actually
+                // mapped. The query can succeed yet return 0 mappable
+                // items when the App lacks "Issues: Read": issue-backed
+                // items then come back with null content (no number to
+                // key on), so we fall back to a plain list + a note.
+                projectAvailable = projMap.size > 0;
                 core.info(`Loaded ${projMap.size} project items.`);
+                if (!projectAvailable) {
+                  core.warning(
+                    'Project resolved but 0 items were readable — the ' +
+                    'App likely lacks "Issues: Read".',
+                  );
+                }
               } catch (err) {
                 core.warning(
                   'Roadmap project fields unavailable: ' +
@@ -296,9 +346,64 @@ jobs:
               `repo:${repoFull} is:issue is:open created:>=${since}`,
             );
 
-            const closesFrom = (body) => {
+            // ---- Field option orders (mirror the board) -----------
+            // Status uses In Progress first for Incoming (the board
+            // lists Todo first); the rest follow the project's order.
+            const STATUS_ORDER = ['In Progress', 'Todo', 'Done'];
+            const PRIORITY_ORDER = fieldOptions.Priority ||
+              ['Critical', 'High', 'Medium', 'Low'];
+            const COMPONENT_ORDER = fieldOptions.Component || [
+              'Core', 'Reporting', 'Planning', 'Monitoring',
+              'Troubleshooting', 'Analytics', 'Infrastructure',
+            ];
+            const TYPE_ORDER = fieldOptions['Issue type'] || [
+              'Bug', 'Enhancement', 'Roadmap', 'Documentation',
+              'Question',
+            ];
+
+            // Labels are the fallback when an item is not on the board
+            // (e.g. a merged PR with no linked roadmap issue). Component
+            // and priority use the `prefix:value` convention; issue type
+            // matches GitHub's bare labels (bug, enhancement, ...).
+            const labelNames = (raw) =>
+              (raw.labels || []).map((l) =>
+                (typeof l === 'string' ? l : (l && l.name)) || '');
+            const pickPrefixed = (labels, prefix, order) => {
+              for (const name of labels) {
+                const low = name.toLowerCase();
+                if (low.startsWith(`${prefix}:`)) {
+                  const val = low.slice(prefix.length + 1).trim();
+                  const hit = order.find((o) => o.toLowerCase() === val);
+                  if (hit) { return hit; }
+                }
+              }
+              return '';
+            };
+            const pickType = (labels, order) => {
+              for (const name of labels) {
+                const hit = order.find(
+                  (o) => o.toLowerCase() === name.toLowerCase());
+                if (hit) { return hit; }
+              }
+              return '';
+            };
+
+            // Render an assignee as a Teams deep link that opens a 1:1
+            // chat. GitHub login == Teams alias here, so the UPN is
+            // login@<domain> (TEAMS_USER_DOMAIN, default tesla.com).
+            const userDomain =
+              process.env.TEAMS_USER_DOMAIN || 'tesla.com';
+            const mention = (login) => {
+              const chat = 'https://teams.microsoft.com/l/chat/0/0' +
+                `?users=${login}@${userDomain}`;
+              return `[@${login}](${chat})`;
+            };
+
+            // Issue numbers referenced in a PR body (Closes/Refs/etc.).
+            // Also matches markdown links: closes [#151](url).
+            const linkedFrom = (body) => {
               const out = [];
-              const re = /\b(?:closes|fixes|resolves)\s+#(\d+)/gi;
+              const re = /\b(?:closes|fixes|resolves|refs)\s+(?:\[)?#(\d+)/gi;
               let m = re.exec(body || '');
               while (m !== null) {
                 out.push(Number(m[1]));
@@ -307,32 +412,78 @@ jobs:
               return out;
             };
 
-            // Resolve project metadata for a number, falling back to a
-            // linked issue (Closes #N) when a PR is not itself an item.
+            // Resolve project metadata for a number. A merged PR is often
+            // not itself a project item, so also consider its linked
+            // issues (Closes/Refs #N) and prefer whichever candidate
+            // actually carries a Component (the roadmap issue).
             const metaFor = (number, body) => {
-              let meta = projMap.get(number);
-              if (!meta && body) {
-                for (const n of closesFrom(body)) {
-                  if (projMap.has(n)) {
-                    meta = projMap.get(n);
-                    break;
-                  }
+              const candidates = [];
+              if (projMap.has(number)) {
+                candidates.push(projMap.get(number));
+              }
+              for (const n of linkedFrom(body)) {
+                if (projMap.has(n)) {
+                  candidates.push(projMap.get(n));
                 }
               }
-              return meta || {};
+              for (const c of candidates) {
+                if (c.component) { return c; }
+              }
+              return candidates[0] || {};
+            };
+
+            // Label/milestone fallback from linked issues when the PR
+            // itself has no labels (common for infra PRs that Refs #N).
+            const issueMetaCache = new Map();
+            const linkedNums = new Set();
+            for (const raw of [...mergedPrs, ...openIssues]) {
+              for (const n of linkedFrom(raw.body)) {
+                linkedNums.add(n);
+              }
+            }
+            for (const n of linkedNums) {
+              try {
+                const { data } = await github.rest.issues.get({
+                  owner, repo, issue_number: n,
+                });
+                issueMetaCache.set(n, {
+                  labels: labelNames(data),
+                  milestone: (data.milestone &&
+                    data.milestone.title) || '',
+                });
+              } catch (err) {
+                core.warning(`Could not load issue #${n}: ${err}`);
+              }
+            }
+            const linkedMeta = (body) => {
+              for (const n of linkedFrom(body)) {
+                const hit = issueMetaCache.get(n);
+                if (hit) { return hit; }
+              }
+              return { labels: [], milestone: '' };
             };
 
             const toItem = (raw) => {
               const meta = metaFor(raw.number, raw.body);
+              const labels = labelNames(raw);
+              const linked = linkedMeta(raw.body);
+              const issueLabels = linked.labels;
               return {
                 number: raw.number,
                 title: raw.title,
                 url: raw.html_url,
                 status: meta.status || '',
-                priority: meta.priority || '',
-                type: meta.type || '',
-                milestone: meta.milestone || '',
-                component: meta.component || '',
+                priority: meta.priority ||
+                  pickPrefixed(labels, 'priority', PRIORITY_ORDER) ||
+                  pickPrefixed(issueLabels, 'priority', PRIORITY_ORDER),
+                type: meta.type || pickType(labels, TYPE_ORDER) ||
+                  pickType(issueLabels, TYPE_ORDER),
+                milestone: meta.milestone ||
+                  (raw.milestone && raw.milestone.title) ||
+                  linked.milestone || '',
+                component: meta.component ||
+                  pickPrefixed(labels, 'component', COMPONENT_ORDER) ||
+                  pickPrefixed(issueLabels, 'component', COMPONENT_ORDER),
                 assignees: meta.assignees || [],
               };
             };
@@ -340,16 +491,12 @@ jobs:
             const completed = mergedPrs.map(toItem);
             const incomingAll = openIssues.map(toItem);
             const incoming = incomingAll.filter((it) =>
-              it.status === 'To Do' || it.status === 'In Progress');
+              it.status === 'Todo' || it.status === 'In Progress');
 
             // ---- Ordering helpers (mirror the board) --------------
-            const STATUS_ORDER = ['In Progress', 'To Do', 'Done'];
-            const PRIORITY_ORDER =
-              ['Critical', 'High', 'Medium', 'Low'];
-            const COMPONENT_ORDER = [
-              'Core', 'Reporting', 'Planning',
-              'Monitoring', 'Troubleshooting',
-            ];
+            // Incoming is sorted In Progress first (then Todo), which is
+            // the opposite of the board's option order, so Status rank
+            // is explicit. Priority follows the project's own order.
             const orderIndex = (list, val) => {
               const i = list.indexOf(val);
               return i === -1 ? list.length : i;
@@ -364,22 +511,26 @@ jobs:
               return a.number - b.number;
             };
 
+            // Each attribute is its own [bracketed] tag so the line
+            // reads like the board columns, in a fixed order:
+            // [Issue type] [Milestone] [Status] [Priority]. Status only
+            // shows on Incoming; assignees only when In Progress (and
+            // present) and render as clickable Teams chat links.
             const renderRow = (it, withStatus) => {
-              const parts = [];
+              const tags = [];
+              if (it.type) { tags.push(`[${it.type}]`); }
+              if (it.milestone) { tags.push(`[${it.milestone}]`); }
               if (withStatus && it.status) {
-                parts.push(`[${it.status}]`);
+                tags.push(`[${it.status}]`);
               }
-              if (it.priority) { parts.push(it.priority); }
-              if (it.type) { parts.push(it.type); }
-              if (it.milestone) { parts.push(it.milestone); }
+              if (it.priority) { tags.push(`[${it.priority}]`); }
               if (withStatus &&
                 it.status === 'In Progress' &&
                 it.assignees.length) {
-                parts.push(`@${it.assignees[0]}`);
+                tags.push(it.assignees
+                  .map((a) => mention(a)).join(', '));
               }
-              const tail = parts.length
-                ? ` — ${parts.join(' · ')}`
-                : '';
+              const tail = tags.length ? ` ${tags.join(' ')}` : '';
               return `- [#${it.number}](${it.url}) ` +
                 `${it.title}${tail}`;
             };
@@ -447,8 +598,14 @@ jobs:
                 value: String(mergedPrs.length) },
               { title: 'Incoming (open issues)',
                 value: String(incomingCount) },
-              { title: 'Repository', value: repoFull },
             ];
+            if (!projectAvailable) {
+              facts.push({
+                title: 'Roadmap fields',
+                value: 'unavailable — grant the App "Issues: Read" ' +
+                  'and "Organization projects: Read"',
+              });
+            }
 
             const roadmapUrl =
               `${serverUrl}/orgs/${owner}/projects/` +
@@ -514,7 +671,8 @@ jobs:
                       text: '📥 Incoming this week (open issues)',
                       weight: 'Bolder',
                       size: 'Large',
-                      spacing: 'Medium',
+                      spacing: 'Large',
+                      separator: true,
                       wrap: true,
                     },
                     { type: 'TextBlock', text: issuesText, wrap: true },
