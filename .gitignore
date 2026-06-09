@@ -61,9 +61,9 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
-# Flask stuff:
-instance/*
-!instance/.gitkeep
+# Flask stuff (all instance dirs: root, apps/planning, apps/reporting, etc.):
+**/instance/**
+
 .webassets-cache
 
 # Scrapy stuff:
@@ -131,7 +131,6 @@ dmypy.json
 *.sqlite
 *.sqlite3
 logs/*
-!logs/.gitkeep
 output/
 temp/
 .lock_watcher.pid

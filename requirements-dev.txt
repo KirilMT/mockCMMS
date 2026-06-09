@@ -56,3 +56,10 @@ djlint==1.39.0
 
 # Mocking API responses
 responses==0.26.0
+
+# Release report PDF generation. Used by scripts/generate_release_report.py
+# (exercised by its tests) and installed explicitly in the release workflow.
+# Kept OUT of requirements.txt on purpose: build_portable.py bundles
+# requirements.txt into the portable app, and these are release-only tools.
+reportlab==4.5.1
+Pillow==12.2.0

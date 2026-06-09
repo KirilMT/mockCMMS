@@ -3,9 +3,19 @@ name: Weekly Management Report
 
 # Management-focused, low-noise status report for the Teams group chat.
 # Instead of a message per event, this posts ONE summary every Friday at
-# 14:00 Europe/Berlin covering the last 7 days:
-#   - Completed work  -> pull requests MERGED in the window
-#   - Incoming work   -> issues OPENED in the window
+# 14:00 Europe/Berlin covering the last 7 days, formatted to mirror the
+# "mockCMMS Roadmap" Project board:
+#   - Completed work -> pull requests MERGED in the window
+#   - Incoming work  -> OPEN issues created in the window whose Project
+#                       status is "To Do" or "In Progress"
+# Both lists are grouped by Component and annotated with the issue type,
+# milestone and priority taken from the Project. Incoming items are sorted
+# by Status (In Progress first) then Priority (Critical first).
+#
+# Project (v2) fields live behind the GraphQL API, which the default
+# Actions GITHUB_TOKEN cannot read, so a GitHub App installation token is
+# minted first (same App used by the release workflow). If that token is
+# unavailable the report degrades gracefully to a plain list.
 #
 # Delivery is an Adaptive Card via the Teams "Workflows" incoming webhook
 # (secret: TEAMS_WEBHOOK_URL). Teams rejects legacy MessageCard/raw
@@ -44,20 +54,47 @@ jobs:
       issues: read
       pull-requests: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Mint a GitHub App installation token so the report can READ the org
+      # Project (v2). The default GITHUB_TOKEN is repository-scoped and
+      # cannot access Projects. The App must have "Organization projects:
+      # Read". The script always exits 0; on any problem it skips the token
+      # and the step below falls back to GITHUB_TOKEN (plain-list mode).
+      - name: Generate Projects read token (GitHub App)
+        id: app-token
+        if: ${{ vars.RELEASE_PLEASE_APP_ID != '' }}
+        shell: bash
+        env:
+          GH_API_URL: ${{ github.api_url }}
+          APP_ID: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/scripts/generate-app-token.mjs
+
       - name: Build and send the weekly Teams report
         uses: actions/github-script@v7
         env:
           TARGET: ${{ inputs.target }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
           TEAMS_WEBHOOK_URL_TEST: ${{ secrets.TEAMS_WEBHOOK_URL_TEST }}
+          GRAPHQL_URL: ${{ github.graphql_url }}
+          PROJECT_TOKEN: >-
+            ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const https = require('https');
             const { URL } = require('url');
 
-            // Manual runs default to the test channel; the scheduled Friday
-            // run always posts to production.
+            // Manual runs default to the test channel; the scheduled
+            // Friday run always posts to production.
             const isDispatch = context.eventName === 'workflow_dispatch';
             const channel = isDispatch
               ? (process.env.TARGET || 'test')
@@ -97,6 +134,8 @@ jobs:
             const repoFull = `${owner}/${repo}`;
             const serverUrl = process.env.GITHUB_SERVER_URL ||
               'https://github.com';
+            const PROJECT_NUMBER = 1;
+            const PROJECT_VIEW = 1;
 
             const now = new Date();
             const sinceDate = new Date(
@@ -105,8 +144,145 @@ jobs:
             const since = sinceDate.toISOString().slice(0, 10);
             const today = now.toISOString().slice(0, 10);
 
-            // Search is available on GHES and avoids manual pagination
-            // edge cases. paginate() returns the flattened items array.
+            // ---- Roadmap Project (v2) field lookup ----------------
+            // Index every project item's single-select fields by the
+            // issue/PR number so the lists can be annotated like the
+            // board (Component / Status / Priority / Issue type).
+            const graphqlUrl = process.env.GRAPHQL_URL ||
+              process.env.GITHUB_GRAPHQL_URL || '';
+            const projectToken = process.env.PROJECT_TOKEN || '';
+
+            const gqlQuery = `
+            query($org: String!, $number: Int!, $cursor: String) {
+              organization(login: $org) {
+                projectV2(number: $number) {
+                  items(first: 100, after: $cursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      content {
+                        __typename
+                        ... on Issue {
+                          number
+                          milestone { title }
+                          assignees(first: 5) { nodes { login } }
+                        }
+                        ... on PullRequest {
+                          number
+                          milestone { title }
+                          assignees(first: 5) { nodes { login } }
+                        }
+                      }
+                      fieldValues(first: 30) {
+                        nodes {
+                          ... on ProjectV2ItemFieldSingleSelectValue {
+                            name
+                            field {
+                              ... on ProjectV2FieldCommon { name }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }`;
+
+            // Raw GraphQL POST to the correct GHES endpoint. octokit's
+            // baseUrl can mangle the GHES /graphql path, so post directly.
+            const gqlPost = (body) => new Promise((resolve, reject) => {
+              const u = new URL(graphqlUrl);
+              const req = https.request({
+                hostname: u.hostname,
+                port: u.port || 443,
+                path: u.pathname + u.search,
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${projectToken}`,
+                  'Content-Type': 'application/json',
+                  'Content-Length': Buffer.byteLength(body),
+                  'User-Agent': 'mockcmms-weekly-report',
+                },
+              }, (res) => {
+                let buf = '';
+                res.on('data', (c) => { buf += c; });
+                res.on('end', () => resolve({
+                  status: res.statusCode, body: buf,
+                }));
+              });
+              req.on('error', reject);
+              req.write(body);
+              req.end();
+            });
+
+            const projMap = new Map();
+            let projectAvailable = false;
+            if (projectToken && graphqlUrl) {
+              try {
+                let cursor = null;
+                for (let page = 0; page < 20; page++) {
+                  const body = JSON.stringify({
+                    query: gqlQuery,
+                    variables: {
+                      org: owner,
+                      number: PROJECT_NUMBER,
+                      cursor,
+                    },
+                  });
+                  const res = await gqlPost(body);
+                  if (res.status !== 200) {
+                    throw new Error(`HTTP ${res.status}: ${res.body}`);
+                  }
+                  const json = JSON.parse(res.body);
+                  if (json.errors) {
+                    throw new Error(JSON.stringify(json.errors));
+                  }
+                  const proj = json.data.organization.projectV2;
+                  const items = proj.items;
+                  for (const node of items.nodes) {
+                    const c = node.content;
+                    if (!c || typeof c.number !== 'number') {
+                      continue;
+                    }
+                    const fields = {};
+                    for (const fv of node.fieldValues.nodes) {
+                      if (fv && fv.field && fv.name) {
+                        fields[fv.field.name] = fv.name;
+                      }
+                    }
+                    const assignees = (
+                      (c.assignees && c.assignees.nodes) || []
+                    ).map((a) => a.login);
+                    projMap.set(c.number, {
+                      status: fields.Status || '',
+                      priority: fields.Priority || '',
+                      component: fields.Component || '',
+                      type: fields['Issue type'] || '',
+                      milestone: (c.milestone &&
+                        c.milestone.title) || '',
+                      assignees,
+                    });
+                  }
+                  if (!items.pageInfo.hasNextPage) {
+                    break;
+                  }
+                  cursor = items.pageInfo.endCursor;
+                }
+                projectAvailable = true;
+                core.info(`Loaded ${projMap.size} project items.`);
+              } catch (err) {
+                core.warning(
+                  'Roadmap project fields unavailable: ' +
+                  `${err}. Falling back to a plain list.`,
+                );
+              }
+            } else {
+              core.warning(
+                'No project token/GraphQL URL; plain list only.',
+              );
+            }
+
+            // ---- Data for the window ------------------------------
             const search = async (q) =>
               github.paginate(
                 github.rest.search.issuesAndPullRequests,
@@ -116,40 +292,167 @@ jobs:
             const mergedPrs = await search(
               `repo:${repoFull} is:pr is:merged merged:>=${since}`,
             );
-            const newIssues = await search(
-              `repo:${repoFull} is:issue created:>=${since}`,
+            const openIssues = await search(
+              `repo:${repoFull} is:issue is:open created:>=${since}`,
             );
 
-            // Render each entry as a clickable, management-readable line.
-            const MAX_BODY = 18000;
-            const renderList = (items) => {
+            const closesFrom = (body) => {
+              const out = [];
+              const re = /\b(?:closes|fixes|resolves)\s+#(\d+)/gi;
+              let m = re.exec(body || '');
+              while (m !== null) {
+                out.push(Number(m[1]));
+                m = re.exec(body || '');
+              }
+              return out;
+            };
+
+            // Resolve project metadata for a number, falling back to a
+            // linked issue (Closes #N) when a PR is not itself an item.
+            const metaFor = (number, body) => {
+              let meta = projMap.get(number);
+              if (!meta && body) {
+                for (const n of closesFrom(body)) {
+                  if (projMap.has(n)) {
+                    meta = projMap.get(n);
+                    break;
+                  }
+                }
+              }
+              return meta || {};
+            };
+
+            const toItem = (raw) => {
+              const meta = metaFor(raw.number, raw.body);
+              return {
+                number: raw.number,
+                title: raw.title,
+                url: raw.html_url,
+                status: meta.status || '',
+                priority: meta.priority || '',
+                type: meta.type || '',
+                milestone: meta.milestone || '',
+                component: meta.component || '',
+                assignees: meta.assignees || [],
+              };
+            };
+
+            const completed = mergedPrs.map(toItem);
+            const incomingAll = openIssues.map(toItem);
+            const incoming = incomingAll.filter((it) =>
+              it.status === 'To Do' || it.status === 'In Progress');
+
+            // ---- Ordering helpers (mirror the board) --------------
+            const STATUS_ORDER = ['In Progress', 'To Do', 'Done'];
+            const PRIORITY_ORDER =
+              ['Critical', 'High', 'Medium', 'Low'];
+            const COMPONENT_ORDER = [
+              'Core', 'Reporting', 'Planning',
+              'Monitoring', 'Troubleshooting',
+            ];
+            const orderIndex = (list, val) => {
+              const i = list.indexOf(val);
+              return i === -1 ? list.length : i;
+            };
+            const sortIncoming = (a, b) => {
+              const sa = orderIndex(STATUS_ORDER, a.status);
+              const sb = orderIndex(STATUS_ORDER, b.status);
+              if (sa !== sb) { return sa - sb; }
+              const pa = orderIndex(PRIORITY_ORDER, a.priority);
+              const pb = orderIndex(PRIORITY_ORDER, b.priority);
+              if (pa !== pb) { return pa - pb; }
+              return a.number - b.number;
+            };
+
+            const renderRow = (it, withStatus) => {
+              const parts = [];
+              if (withStatus && it.status) {
+                parts.push(`[${it.status}]`);
+              }
+              if (it.priority) { parts.push(it.priority); }
+              if (it.type) { parts.push(it.type); }
+              if (it.milestone) { parts.push(it.milestone); }
+              if (withStatus &&
+                it.status === 'In Progress' &&
+                it.assignees.length) {
+                parts.push(`@${it.assignees[0]}`);
+              }
+              const tail = parts.length
+                ? ` — ${parts.join(' · ')}`
+                : '';
+              return `- [#${it.number}](${it.url}) ` +
+                `${it.title}${tail}`;
+            };
+
+            const renderGrouped = (items, withStatus, sort) => {
               if (!items.length) {
                 return '_None this week._';
               }
-              const lines = items.map((it) => {
-                const closed = it.state === 'closed' ? ' _(closed)_' : '';
-                return `- [#${it.number}](${it.html_url}) ` +
-                  `${it.title}${closed}`;
-              });
-              let text = lines.join('\n\n');
-              if (text.length > MAX_BODY) {
-                text = text.slice(0, MAX_BODY).trimEnd() +
-                  '\n\n… (list trimmed — open the repository for the rest)';
+              const groups = new Map();
+              for (const it of items) {
+                const key = it.component || 'Uncategorized';
+                if (!groups.has(key)) { groups.set(key, []); }
+                groups.get(key).push(it);
               }
-              return text;
+              const keys = [...groups.keys()].sort((a, b) => {
+                const ia = orderIndex(COMPONENT_ORDER, a);
+                const ib = orderIndex(COMPONENT_ORDER, b);
+                return ia - ib || a.localeCompare(b);
+              });
+              const blocks = [];
+              for (const key of keys) {
+                const rows = groups.get(key);
+                if (sort) { rows.sort(sort); }
+                const lines = rows.map((it) =>
+                  renderRow(it, withStatus));
+                blocks.push(
+                  `**${key}**\n\n${lines.join('\n\n')}`);
+              }
+              return blocks.join('\n\n');
             };
 
-            const prsText = renderList(mergedPrs);
-            const issuesText = renderList(newIssues);
+            const plainList = (items) => items.length
+              ? items.map((it) =>
+                `- [#${it.number}](${it.html_url}) ${it.title}`)
+                .join('\n\n')
+              : '_None this week._';
+
+            const MAX_BODY = 18000;
+            const clip = (text) => {
+              if (text.length <= MAX_BODY) { return text; }
+              return text.slice(0, MAX_BODY).trimEnd() +
+                '\n\n… (trimmed — open the roadmap for the rest)';
+            };
+
+            let prsText;
+            let issuesText;
+            if (projectAvailable) {
+              prsText = clip(renderGrouped(
+                completed, false, (a, b) => a.number - b.number));
+              issuesText = clip(renderGrouped(
+                incoming, true, sortIncoming));
+            } else {
+              prsText = clip(plainList(mergedPrs));
+              issuesText = clip(plainList(openIssues));
+            }
+
+            const incomingCount = projectAvailable
+              ? incoming.length
+              : openIssues.length;
 
             const facts = [
-              { title: 'Reporting period', value: `${since} → ${today}` },
-              { title: 'Completed (merged PRs)', value:
-                String(mergedPrs.length) },
-              { title: 'Incoming (new issues)', value:
-                String(newIssues.length) },
+              { title: 'Reporting period',
+                value: `${since} → ${today}` },
+              { title: 'Completed (merged PRs)',
+                value: String(mergedPrs.length) },
+              { title: 'Incoming (open issues)',
+                value: String(incomingCount) },
               { title: 'Repository', value: repoFull },
             ];
+
+            const roadmapUrl =
+              `${serverUrl}/orgs/${owner}/projects/` +
+              `${PROJECT_NUMBER}/views/${PROJECT_VIEW}`;
 
             const card = {
               type: 'message',
@@ -201,14 +504,16 @@ jobs:
                       type: 'TextBlock',
                       text: '✅ Completed this week (merged PRs)',
                       weight: 'Bolder',
+                      size: 'Large',
                       spacing: 'Medium',
                       wrap: true,
                     },
                     { type: 'TextBlock', text: prsText, wrap: true },
                     {
                       type: 'TextBlock',
-                      text: '📥 Incoming this week (new issues)',
+                      text: '📥 Incoming this week (open issues)',
                       weight: 'Bolder',
+                      size: 'Large',
                       spacing: 'Medium',
                       wrap: true,
                     },
@@ -217,8 +522,8 @@ jobs:
                   actions: [
                     {
                       type: 'Action.OpenUrl',
-                      title: 'Open repository',
-                      url: `${serverUrl}/${repoFull}`,
+                      title: 'Open mockCMMS Roadmap',
+                      url: roadmapUrl,
                     },
                   ],
                 },

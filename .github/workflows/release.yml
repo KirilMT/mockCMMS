@@ -127,6 +127,10 @@ jobs:
       # github.graphql_url unmodified yields ".../api/graphql/graphql" -> 404 on
       # this Enterprise Server. The REST --api-url is used as-is (no suffix
       # appended), so it keeps github.api_url verbatim.
+      #
+      # --changelog-host pins changelog/release-note hyperlinks (commits,
+      # PRs, compare) to this Enterprise Server. Without it release-please
+      # defaults to https://github.com, producing broken links.
       - name: release-please — create GitHub release
         shell: bash
         env:
@@ -138,6 +142,7 @@ jobs:
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
           --graphql-url="${GRAPHQL_URL%/graphql}"
+          --changelog-host="${{ github.server_url }}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 
@@ -181,6 +186,7 @@ jobs:
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
           --graphql-url="${GRAPHQL_URL%/graphql}"
+          --changelog-host="${{ github.server_url }}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 
@@ -338,6 +344,190 @@ jobs:
               `Uploaded ${assetName} (${data.length} bytes) to ${tag}`,
             );
 
+      # Release-only tools; kept out of requirements.txt so the portable
+      # build (which bundles requirements.txt) is not bloated by them.
+      - name: Install release-report dependencies
+        shell: bash
+        run: python -m pip install reportlab==4.5.1 Pillow==12.2.0
+
+      # Gather release metadata + the PRs merged since the previous release
+      # (and any in-repo screenshots) into a JSON file for the PDF renderer.
+      # Done in github-script so octokit auto-targets this GHES API.
+      - name: Collect release report data
+        uses: actions/github-script@v7
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            const version = process.env.VERSION;
+
+            const release = await github.rest.repos.getReleaseByTag({
+              owner, repo, tag,
+            });
+            const rel = release.data;
+
+            // Find the previous release to diff against for PR enumeration.
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              { owner, repo, per_page: 100 },
+            );
+            const sorted = releases
+              .filter((r) => !r.draft)
+              .sort(
+                (a, b) =>
+                  new Date(b.created_at) - new Date(a.created_at),
+              );
+            const idx = sorted.findIndex((r) => r.tag_name === tag);
+            const prevTag = idx >= 0 && idx + 1 < sorted.length
+              ? sorted[idx + 1].tag_name
+              : '';
+
+            // Collect PRs merged since the previous release via compare API.
+            const prMap = new Map();
+            if (prevTag) {
+              const cmp =
+                await github.rest.repos.compareCommitsWithBasehead({
+                  owner, repo, basehead: `${prevTag}...${tag}`,
+                });
+              for (const commit of cmp.data.commits || []) {
+                const assoc = await github.paginate(
+                  github.rest.repos
+                    .listPullRequestsAssociatedWithCommit,
+                  { owner, repo, commit_sha: commit.sha, per_page: 100 },
+                );
+                for (const pr of assoc) {
+                  if (pr.merged_at) {
+                    prMap.set(pr.number, pr);
+                  }
+                }
+              }
+            }
+
+            const closesFrom = (body) => {
+              const out = [];
+              const re = /\b(?:closes|fixes|resolves)\s+#(\d+)/gi;
+              let m = re.exec(body || '');
+              while (m !== null) {
+                out.push(Number(m[1]));
+                m = re.exec(body || '');
+              }
+              return out;
+            };
+
+            const pullRequests = [...prMap.values()]
+              .sort((a, b) => a.number - b.number)
+              .map((pr) => ({
+                number: pr.number,
+                title: pr.title,
+                author: (pr.user && pr.user.login) || '',
+                url: pr.html_url,
+                labels: (pr.labels || []).map((l) => l.name),
+                closes_issues: closesFrom(pr.body),
+                body: pr.body || '',
+              }));
+
+            // Optional in-repo screenshots: docs/release-media/<tag>/*.
+            const mediaDir = path.join('docs', 'release-media', tag);
+            const media = [];
+            if (fs.existsSync(mediaDir)) {
+              const exts = ['.png', '.jpg', '.jpeg', '.gif'];
+              for (const file of fs.readdirSync(mediaDir).sort()) {
+                const ext = path.extname(file).toLowerCase();
+                if (exts.includes(ext)) {
+                  media.push({
+                    caption: path.basename(file, ext),
+                    path: path.join(mediaDir, file),
+                  });
+                }
+              }
+            }
+
+            const data = {
+              title: rel.name || `mockCMMS ${tag}`,
+              version,
+              tag,
+              published_at: (rel.published_at || '').slice(0, 10),
+              repository: `${owner}/${repo}`,
+              notes: rel.body || '',
+              pull_requests: pullRequests,
+              media,
+            };
+            fs.mkdirSync('dist', { recursive: true });
+            fs.writeFileSync(
+              'dist/release_report_data.json',
+              JSON.stringify(data, null, 2),
+            );
+            core.info(
+              `Report data: ${pullRequests.length} PRs, ` +
+              `${media.length} screenshots (prev=${prevTag || 'none'}).`,
+            );
+
+      - name: Generate the PDF release report
+        shell: bash
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          set -euo pipefail
+          python scripts/generate_release_report.py \
+            --data dist/release_report_data.json \
+            --output "dist/mockCMMS-release-notes-v${VERSION}.pdf"
+
+      # Mirrors the portable upload above (clobber + upload via upload_url).
+      - name: Attach the release report to the release
+        uses: actions/github-script@v7
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          VERSION: ${{ needs.release-please.outputs.version }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            const assetName =
+              `mockCMMS-release-notes-v${process.env.VERSION}.pdf`;
+            const filePath = `dist/${assetName}`;
+
+            if (!fs.existsSync(filePath)) {
+              throw new Error(`Release report not found at ${filePath}`);
+            }
+
+            const release = await github.rest.repos.getReleaseByTag({
+              owner, repo, tag,
+            });
+            const releaseId = release.data.id;
+
+            const assets = await github.paginate(
+              github.rest.repos.listReleaseAssets,
+              { owner, repo, release_id: releaseId, per_page: 100 },
+            );
+            for (const asset of assets) {
+              if (asset.name === assetName) {
+                await github.rest.repos.deleteReleaseAsset({
+                  owner, repo, asset_id: asset.id,
+                });
+              }
+            }
+
+            const data = fs.readFileSync(filePath);
+            await github.request({
+              method: 'POST',
+              url: release.data.upload_url,
+              name: assetName,
+              data,
+              headers: {
+                'content-type': 'application/pdf',
+                'content-length': data.length,
+              },
+            });
+            core.info(`Uploaded ${assetName} (${data.length} bytes).`);
+
   # Post a single Adaptive Card to the Teams group chat once a release is cut
   # AND its portable artifact is attached, so the download link is already live.
   #
@@ -434,10 +624,17 @@ jobs:
             }
 
             const relTag = rel.tag_name || tag;
-            const name = rel.name || relTag;
             const url = rel.html_url;
             const author = (rel.author && rel.author.login) || 'release-please';
             let notes = (rel.body || '').trim();
+            // Drop release-please's leading version header line
+            // (e.g. "## [2.9.1](compare) (2026-06-06)"). The card
+            // already shows the version + published date, so it is
+            // redundant; the header stays on the release page.
+            notes = notes.replace(
+              /^#{1,6}\s+\[?v?\d+\.\d+\.\d+[^\n]*\n+/,
+              '',
+            ).trim();
             if (!notes) {
               notes = '_No release notes were provided._';
             }
@@ -466,6 +663,18 @@ jobs:
                 type: 'Action.OpenUrl',
                 title: `Download ${assetName}`,
                 url: assetUrl,
+              });
+            }
+
+            // Offer the detailed PDF release report when it is attached.
+            const pdf = (rel.assets || []).find(
+              (a) => a.name.endsWith('.pdf'),
+            );
+            if (pdf) {
+              actions.push({
+                type: 'Action.OpenUrl',
+                title: 'Download release report (PDF)',
+                url: pdf.browser_download_url,
               });
             }
 
@@ -517,16 +726,15 @@ jobs:
                     {
                       type: 'FactSet',
                       facts: [
-                        { title: 'Release', value: name },
-                        { title: 'Version', value: relTag },
+                        { title: 'Release (Version)', value: relTag },
                         { title: 'Published by', value: author },
-                        { title: 'Repository', value: `${owner}/${repo}` },
                       ],
                     },
                     {
                       type: 'TextBlock',
                       text: 'Release notes',
                       weight: 'Bolder',
+                      size: 'Large',
                       spacing: 'Medium',
                     },
                     { type: 'TextBlock', text: notes, wrap: true },
