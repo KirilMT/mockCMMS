@@ -128,9 +128,9 @@ jobs:
       # this Enterprise Server. The REST --api-url is used as-is (no suffix
       # appended), so it keeps github.api_url verbatim.
       #
-      # --changelog-host pins changelog/release-note hyperlinks (commits,
-      # PRs, compare) to this Enterprise Server. Without it release-please
-      # defaults to https://github.com, producing broken links.
+      # Changelog hyperlinks (commits, PRs, compare) are pinned to this
+      # Enterprise Server via changelog-host in release-please-config.json.
+      # The github-release CLI does not accept --changelog-host (v16).
       - name: release-please — create GitHub release
         shell: bash
         env:
@@ -142,7 +142,6 @@ jobs:
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
           --graphql-url="${GRAPHQL_URL%/graphql}"
-          --changelog-host="${{ github.server_url }}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 
@@ -186,7 +185,6 @@ jobs:
           --repo-url="${{ github.repository }}"
           --api-url="${{ github.api_url }}"
           --graphql-url="${GRAPHQL_URL%/graphql}"
-          --changelog-host="${{ github.server_url }}"
           --config-file=release-please-config.json
           --manifest-file=.release-please-manifest.json
 

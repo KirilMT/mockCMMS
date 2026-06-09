@@ -1,4 +1,5 @@
 {
+  "changelog-host": "https://github.tesla.com",
   "packages": {
     ".": {
       "release-type": "python",
