@@ -108,6 +108,18 @@ New to the project? Follow this learning path to get up to speed:
 2. If working on a specific app, read its concept/architecture doc in `docs/<App> app/` or `apps/<app_name>/docs/`, and filter the board by the `component: <app>` label.
 3. Read this **CONTRIBUTING guide** in its entirety.
 
+**Issue labels vs project fields:** Labels are the source of truth. The board fields
+**Issue type**, **Component**, and **Priority** sync automatically from labels via
+`.github/workflows/sync-project-fields.yml`.
+
+| `component:*` label                     | Use for                                                       |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `component: core`                       | CMMS application code (`src/`, templates, static)             |
+| `component: infrastructure`             | CI/CD, GitHub Actions, release automation, dev tooling, hooks |
+| `component: planning` / `reporting` / … | Modular apps under `apps/<name>/`                             |
+
+Roadmap items get a **milestone**; bugs and infrastructure tasks typically do not.
+
 ### Step 2: Set Up Your Environment (2-3 hours)
 
 1. Follow the setup instructions in **[README.md](../README.md)**.

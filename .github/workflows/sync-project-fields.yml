@@ -1,0 +1,120 @@
+---
+name: Sync Project Fields from Issue Labels
+
+# Keep mockCMMS Roadmap project fields (Issue type, Component, Priority)
+# aligned with issue labels. Labels are the source of truth; project fields
+# are the display/sort layer on org project #1.
+#
+# The default GITHUB_TOKEN cannot write org-owned Projects (v2), so this
+# workflow mints a GitHub App installation token (same App as release.yml and
+# management-report.yml). The App must have:
+#   - Organization projects: Read and write
+#   - Issues: Read
+#   - Metadata: Read
+#
+# If the App token is unavailable the job exits successfully with a warning
+# so label changes never block CI.
+
+"on":
+  issues:
+    types: [opened, labeled, unlabeled]
+  projects_v2_item:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  sync:
+    name: Sync labels to project fields
+    runs-on: self-hosted
+    concurrency:
+      group: >-
+        sync-project-fields-${{
+          github.event.issue.number
+          || github.event.projects_v2_item.content_node_id
+          || github.run_id
+        }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve issue number
+        id: issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const event = context.payload;
+            if (event.issue && event.issue.number) {
+              core.setOutput('number', String(event.issue.number));
+              return;
+            }
+            const item = event.projects_v2_item;
+            if (!item || item.content_type !== 'Issue') {
+              core.info('Not an issue event; skipping.');
+              core.setOutput('number', '');
+              return;
+            }
+            const nodeId = item.content_node_id;
+            if (!nodeId) {
+              core.setOutput('number', '');
+              return;
+            }
+            const result = await github.graphql(
+              `query($id: ID!) {
+                node(id: $id) {
+                  ... on Issue { number repository { nameWithOwner } }
+                }
+              }`,
+              { id: nodeId },
+            );
+            const issue = result.node;
+            if (!issue || !issue.number) {
+              core.warning('Could not resolve issue from project item.');
+              core.setOutput('number', '');
+              return;
+            }
+            const expected = context.repo.owner + '/' + context.repo.repo;
+            if (issue.repository.nameWithOwner !== expected) {
+              core.info(
+                'Issue belongs to ' +
+                  issue.repository.nameWithOwner +
+                  ', not ' +
+                  expected +
+                  '; skipping.',
+              );
+              core.setOutput('number', '');
+              return;
+            }
+            core.setOutput('number', String(issue.number));
+
+      - name: Generate Projects write token (GitHub App)
+        id: app-token
+        if: steps.issue.outputs.number != ''
+        shell: bash
+        env:
+          GH_API_URL: ${{ github.api_url }}
+          APP_ID: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/scripts/generate-app-token.mjs
+
+      - name: Sync project fields from labels
+        if: steps.issue.outputs.number != ''
+        shell: bash
+        env:
+          GRAPHQL_URL: ${{ github.graphql_url }}
+          PROJECT_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$PROJECT_TOKEN" ]; then
+            echo "::warning::No GitHub App token — project field sync skipped."
+            echo "::warning::Configure RELEASE_PLEASE_APP_ID and"
+            echo "::warning::RELEASE_PLEASE_APP_PRIVATE_KEY; App needs"
+            echo "::warning::Organization projects: Read and write."
+            exit 0
+          fi
+          node .github/scripts/sync-project-fields.mjs

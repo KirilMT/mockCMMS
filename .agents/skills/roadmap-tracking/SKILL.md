@@ -34,40 +34,59 @@ description: Use when planning, tracking, or updating roadmap work (features, en
 | Primitive         | Role                               | Where                                                                                                              |
 | ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | **Issue**         | One roadmap deliverable            | `mntc-biw/mockCMMS` Issues (label `roadmap`)                                                                       |
-| **Milestone**     | Groups issues by app/track         | Core CMMS · Reporting App · Planning App · Monitoring/Troubleshooting (planned)                                    |
+| **Milestone**     | Groups roadmap work by app/track   | Core CMMS · Reporting App · Planning App · Monitoring/Troubleshooting/Analytics (planned)                          |
 | **Project board** | Cross-cutting status visualisation | [Project #1 `mockCMMS Roadmap`](https://github.tesla.com/orgs/mntc-biw/projects/1) (org-owned, linked to the repo) |
 
 > [!NOTE]
 > The Project is **org-owned** (`mntc-biw`) and **linked** to the repo — this is the
 > modern GitHub Projects (v2) pattern; Projects cannot be owned by a repository.
-> Board **fields** (Status/Track/Priority/dates) are scriptable; board **views**
+> Board **fields** (Status/Component/Issue type/Priority/dates) are scriptable; board **views**
 > (columns shown, grouping, Board/Roadmap layout) are UI-only and cannot be set via API.
 
 ---
 
 ## Labels (apply on every roadmap issue)
 
-| Label group | Labels                                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Type        | `roadmap` (always) + `enhancement`                                                                                      |
-| Priority    | `priority: critical`, `priority: high`, `priority: medium`, `priority: low`                                             |
-| Component   | `component: core`, `component: planning`, `component: reporting`, `component: monitoring`, `component: troubleshooting` |
-| State       | `status: partial` (started, work remaining)                                                                             |
+| Label group | Labels                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | `roadmap` (always) + `enhancement`                                                                                                                                           |
+| Priority    | `priority: critical`, `priority: high`, `priority: medium`, `priority: low`                                                                                                  |
+| Component   | `component: core`, `component: infrastructure`, `component: planning`, `component: reporting`, `component: monitoring`, `component: troubleshooting`, `component: analytics` |
+| State       | `status: partial` (started, work remaining)                                                                                                                                  |
 
 Priority mapping: Critical → addressed first; High → current focus; Medium/Low → backlog.
 
+### Component vs milestone
+
+| Concept                 | When to use                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **`component:*` label** | **All** issues — which app or area (Core, Infrastructure, Reporting, …). Bugs use this without a milestone. |
+| **Milestone**           | **Roadmap/planned work only** — which release bucket / app track. Do **not** put bugs in milestones.        |
+
+| `component:*` label         | Use for                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------------- |
+| `component: core`           | CMMS application (`src/`, templates, static)                                           |
+| `component: infrastructure` | CI/CD, GitHub Actions, release automation, dev tooling, hooks (`.github/`, `scripts/`) |
+| `component: <app>`          | Modular apps under `apps/<name>/`                                                      |
+
 ## Milestones & board fields
 
-| Milestone                     | Track value (board) | Component label              |
-| ----------------------------- | ------------------- | ---------------------------- |
-| Core CMMS                     | Core                | `component: core`            |
-| Reporting App                 | Reporting           | `component: reporting`       |
-| Planning App                  | Planning            | `component: planning`        |
-| Monitoring App (planned)      | Monitoring          | `component: monitoring`      |
-| Troubleshooting App (planned) | Troubleshooting     | `component: troubleshooting` |
+| Milestone                       | Typical component label      | Component value (board) |
+| ------------------------------- | ---------------------------- | ----------------------- |
+| Core CMMS                       | `component: core`            | Core                    |
+| _(cross-cutting, no milestone)_ | `component: infrastructure`  | Infrastructure          |
+| Reporting App                   | `component: reporting`       | Reporting               |
+| Planning App                    | `component: planning`        | Planning                |
+| Monitoring App (planned)        | `component: monitoring`      | Monitoring              |
+| Troubleshooting App (planned)   | `component: troubleshooting` | Troubleshooting         |
+| Analytics App (planned)         | `component: analytics`       | Analytics               |
 
-Board custom fields: **Status** (Todo / In Progress / Done) · **Track** · **Priority**
-(Critical/High/Medium/Low) · **Start date** · **Target date**.
+Board custom fields: **Status** (Todo / In Progress / Done) · **Component** ·
+**Issue type** (Bug/Enhancement/Roadmap/Documentation/Question) · **Priority**
+(Critical/High/Medium/Low) · **Milestone** (roadmap items) · **Start date** · **Target date**.
+
+Label changes automatically sync to the **Component**, **Issue type**, and
+**Priority** project fields via `.github/workflows/sync-project-fields.yml`.
 
 ---
 
@@ -85,12 +104,11 @@ gh issue create --repo mntc-biw/mockCMMS \
   --body "Goal + key sub-tasks (checklist) + acceptance criteria. Reference related issues with #<n>."
 ```
 
-3. **Add it to the board** and set fields:
+3. **Add it to the board** (or rely on the project Auto-add workflow):
 
 ```bash
 gh project item-add 1 --owner mntc-biw --url <issue-url>
-# Set Status/Track/Priority in the board UI, or via `gh project item-edit` with field IDs
-# (list fields: `gh project field-list 1 --owner mntc-biw`).
+# Status is set manually or via board UI; Component/Issue type/Priority sync from labels.
 ```
 
 4. Put **sub-tasks as a checklist** inside the issue body (one issue per deliverable; do not open an issue per checkbox).
@@ -119,7 +137,7 @@ gh project item-add 1 --owner mntc-biw --url <issue-url>
 ## Update rules
 
 - **ALWAYS** apply `roadmap` + `enhancement` + a `priority:*` + a `component:*` label.
-- **ALWAYS** assign a milestone and add the issue to the board.
+- **ALWAYS** assign a milestone for roadmap items and add the issue to the board.
 - **NEVER** recreate `*_roadmap.md` files — GitHub is the source of truth.
 - **NEVER** duplicate — search existing issues first; link with `#<number>`.
 - Completed work stays as a **closed** issue (history), never deleted.
@@ -132,4 +150,4 @@ gh project item-add 1 --owner mntc-biw --url <issue-url>
 - Do not lower coverage thresholds or weaken checks to "complete" a roadmap item.
 - For destructive doc operations (deleting/restructuring), confirm with the user first.
 
-_Updated June 5, 2026_
+_Updated June 9, 2026_

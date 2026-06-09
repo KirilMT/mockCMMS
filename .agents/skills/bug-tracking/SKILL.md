@@ -54,11 +54,15 @@ When reporting issues, categorize by severity:
 
 After user confirmation, create the issue with the `gh` CLI. Apply the standardized labels:
 
-| Label group  | Labels                                                                      |
-| ------------ | --------------------------------------------------------------------------- |
-| Priority     | `priority: critical`, `priority: high`, `priority: medium`, `priority: low` |
-| Component    | `component: core`, `component: planning`, `component: reporting`            |
-| Type / state | `bug` (always), `status: partial` (work remaining but partially done)       |
+| Label group  | Labels                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority     | `priority: critical`, `priority: high`, `priority: medium`, `priority: low`                                                                    |
+| Component    | `component: core`, `component: infrastructure`, `component: planning`, `component: reporting`, `component: monitoring`, `component: analytics` |
+| Type / state | `bug` (always), `status: partial` (work remaining but partially done)                                                                          |
+
+Bugs use **`component:*`** for the affected area. Do **not** assign a milestone to bugs.
+The `sync-project-fields.yml` workflow mirrors labels to project **Component**,
+**Issue type**, and **Priority** on the [mockCMMS Roadmap](https://github.tesla.com/orgs/mntc-biw/projects/1) board.
 
 Map severity → priority label using the Severity table above (Critical → `priority: critical`, etc.).
 
@@ -122,4 +126,4 @@ label (not separate files) to scope a bug to an app:
 - Don't modify test configurations to hide bugs.
 - If a visual test fails, investigate the code — don't update screenshots.
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_
