@@ -1,0 +1,47 @@
+---
+# RoboDev configuration for mockCMMS.
+# Docs: https://github.tesla.com/digital-experience/robodev/wiki
+#
+# WHY THIS FILE EXISTS
+# RoboDev runs in a Linux microVM and orchestrates Claude Code. Claude Code
+# auto-loads AGENTS.md, but this repo's AGENTS.md + setup scripts were
+# Windows/PowerShell-centric and the .agents/skills/ files are not auto-loaded.
+# As a result RoboDev could not bootstrap the toolchain, ran the wrong
+# (Windows) commands, ignored the skills, and shipped PRs that fail
+# format_code.py / validate_code.py / the pre-commit + pre-push hooks and the
+# "Validate PR Title" check. The robodevGuidelines file below gives RoboDev the
+# Linux bootstrap, the Conventional-Commit rules, and the skills to read first.
+
+# === Code generation (@robodev on issues / PR comments) ===
+# Opus + high reasoning produces the best code; this opens the PRs.
+claudeModel: opus
+claudeReasoningEffort: high
+
+# Guidelines for the @robodev code-generation agent. AGENTS.md is already
+# auto-loaded by Claude Code; this supplements it for the Linux sandbox.
+robodevGuidelinesFilePath: .robodev/robodev-guidelines.md
+
+# === PR review agent ===
+model: claude-opus
+robodevReasoningEffort: high
+inlineComments: true
+suggestionRigor: default
+# AGENTS.md is the repo's source of truth for conventions; use it here too.
+guidelinesFilePath:
+  - AGENTS.md: "Repo conventions, testing, boundaries"
+
+# === Auto-fix CI failures on RoboDev's own PRs ===
+# When a check fails (PR title, backend tests, jest, ...), RoboDev attempts
+# to fix the root cause and push instead of leaving a broken PR.
+reactToCIFailures: true
+ciFailureMaxRetries: 3
+ciCheckCompletionWaitMinutes: 5
+
+# === MicroVM resources ===
+# The full validation toolchain (ruff/black/isort/docformatter/mypy/pylint/
+# pytest+coverage/bandit, plus npm + Playwright Chromium) is heavy. Give the
+# sandbox headroom so setup + validate_code.py can complete.
+vmResources:
+  cpu: 8
+  mem: "12G"
+  disk: 30

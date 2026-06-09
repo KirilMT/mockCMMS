@@ -382,7 +382,7 @@ creating a new branch from your up-to-date `main`.
 
 ## Commit Message Enforcement & Template
 
-All commits must use the Conventional Commits format. This is enforced by a `commit-msg` hook and a `.gitmessage` template, both set up automatically by `scripts/setup-dev.ps1`.
+All commits must use the Conventional Commits format. This is enforced by a `commit-msg` hook and a `.gitmessage` template, both set up automatically by the dev setup script (`scripts/setup-dev.ps1` on Windows, `scripts/setup-dev.sh` on Linux/macOS).
 
 ### Supported Commit Types
 

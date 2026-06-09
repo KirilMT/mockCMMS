@@ -59,13 +59,23 @@ For planned applications and the development roadmap, see the [Project board](ht
    > **Note:** If you've already cloned the repository, open your terminal in
    > the `mockCMMS` project root directory (where `run.py` is located).
 
-2. **Run the setup script (Windows PowerShell):**
+2. **Run the setup script:**
 
    ```powershell
+   # Windows (PowerShell)
    .\scripts\setup.ps1
    ```
 
-   > **Note:** This script automatically detects or installs Python 3.12+ and Git (on Windows) and sets up the virtual environment. For macOS/Linux, manually create a virtual environment and install dependencies from `requirements.txt`.
+   ```bash
+   # macOS / Linux
+   bash scripts/setup.sh
+   ```
+
+   > **Note:** The setup script detects or installs Python 3.12+ and Git, creates
+   > the virtual environment, and installs the pinned `requirements.txt`. The
+   > PowerShell (`.ps1`) and POSIX (`.sh`) scripts are functional mirrors — pick
+   > the one for your OS. Auto-install uses `winget` on Windows and
+   > `apt`/`dnf`/`pacman`/`brew` on Linux/macOS (with a manual fallback).
 
 3. **Run the application:**
 
@@ -80,36 +90,52 @@ For planned applications and the development roadmap, see the [Project board](ht
 To install testing and development dependencies (Pytest, Jest, Playwright, linting tools, and optionally GitHub CLI):
 
 ```powershell
+# Windows (PowerShell)
 .\scripts\setup-dev.ps1
+```
+
+```bash
+# macOS / Linux
+bash scripts/setup-dev.sh
 ```
 
 This script automates the installation of:
 
-- **Tools (Windows via winget):** Node.js, GitHub CLI (optional)
+- **Tools:** Node.js, GitHub CLI (optional) — via `winget` (Windows) or
+  `apt`/`dnf`/`pacman`/`brew` (Linux/macOS)
 - **Python (venv):** `pytest`, `ruff`, `black`, `mypy`, `pylint`, `docformatter`
 - **JavaScript (npm):** `jest`, `playwright`, `eslint`, `prettier`, `stylelint`
+
+> The `.sh` script is a functional mirror of the `.ps1` and runs fully
+> non-interactively under CI / AI agents (e.g. RoboDev) — it skips prompts and
+> relies on tokens / pre-filled `.env` values instead of blocking.
 
 ### Collab runtime (file locking)
 
 `collab-runtime` is a plain external dev dependency — exactly like `black` or
 `flake8`. It is pinned in `requirements-dev.txt` and installed by
-`pip install -r requirements-dev.txt` (and therefore by `setup-dev.ps1`, which
-runs that install). The current pin is `collab-runtime==0.7.0`
+`pip install -r requirements-dev.txt` (and therefore by the dev setup scripts —
+`setup-dev.ps1` on Windows, `setup-dev.sh` on Linux/macOS — which run that
+install). The current pin is `collab-runtime==0.7.0`
 (matches the [KirilMT/collab `v0.7.0` release](https://github.com/KirilMT/collab/releases/tag/v0.7.0),
 which also ships the VS Code extension `.vsix`). **To change the version, edit
 the pin in `requirements-dev.txt`** — there are no environment-variable
 overrides and no editable/local-repo install path.
 
-`setup-dev.ps1` does **not** install collab from any other source. After the
-requirements install it clears any conflicting public `collab` PyPI package,
-**verifies** the runtime via `importlib.metadata.version('collab-runtime')` +
-`collab --help`, and installs the collab extension `.vsix`.
+The dev setup scripts do **not** install collab from any other source. After the
+requirements install they clear any conflicting public `collab` PyPI package,
+**verify** the runtime via `importlib.metadata.version('collab-runtime')` +
+`collab --help`, and install the collab extension `.vsix`.
 
-Run `scripts/setup-dev.ps1` (or just `pip install -r requirements-dev.txt`) and
+Run the dev setup script for your OS (`scripts/setup-dev.ps1` on Windows,
+`scripts/setup-dev.sh` on Linux/macOS), or just `pip install -r requirements-dev.txt`, and
 you get the pinned runtime plus an
 auto-installed collab extension `.vsix` from the
-GitHub release. The script **resolves editor launcher paths** (PATH first, then default Windows
-install locations such as `%LocalAppData%\Programs\Microsoft VS Code\bin\code.cmd` and
+GitHub release. On **Linux/macOS** (`setup-dev.sh`) the extension is installed via the
+`cursor` or `code` CLI when one is on `PATH` (otherwise it is skipped with a manual-install
+hint). On **Windows** (`setup-dev.ps1`) the script additionally **resolves editor launcher
+paths** (PATH first, then default install locations such as
+`%LocalAppData%\Programs\Microsoft VS Code\bin\code.cmd` and
 `%LocalAppData%\Programs\cursor\resources\app\bin\cursor.cmd`) so you usually do **not** need
 the Command Palette "install shell command" step. Under **Cursor**, it prefers `cursor.cmd`
 from the Cursor install; if that is missing it may use Cursor's bundled `code.cmd` (still
@@ -117,7 +143,7 @@ targets Cursor, not Microsoft VS Code).
 
 #### AI-agent attribution hooks (installed automatically)
 
-`setup-dev.ps1` also runs `collab install-agent-hooks` near the end of setup, so
+The dev setup scripts (`setup-dev.ps1` / `setup-dev.sh`) also run `collab install-agent-hooks` near the end of setup, so
 **AI-agent attribution works automatically with zero manual steps** beyond a
 one-time IDE window reload. Without this, AI-agent edits are mis-attributed to the
 human background watcher ("Auto-Watch Sync") instead of `origin=agent`.
@@ -272,4 +298,4 @@ Contributions are welcome! See [Contributing documentation](.github/CONTRIBUTING
 - Creating new modular apps
 - Debugging tips and coverage requirements
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_

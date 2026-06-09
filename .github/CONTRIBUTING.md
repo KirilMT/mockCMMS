@@ -17,7 +17,7 @@ Use only these types in your commit messages for releases.
 
 ### Commit Message Standards & Enforcement
 
-All commits must follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) format. This is enforced by a `commit-msg` hook and a pre-filled `.gitmessage` template, which are set up automatically by `scripts/setup-dev.ps1`.
+All commits must follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) format. This is enforced by a `commit-msg` hook and a pre-filled `.gitmessage` template, which are set up automatically by the dev setup script (`scripts/setup-dev.ps1` on Windows, `scripts/setup-dev.sh` on Linux/macOS).
 
 - **Template:** When you run `git commit`, the `.gitmessage` template will be loaded in your editor.
 - **Enforcement:** Commits that do not follow the required format will be rejected.
@@ -381,7 +381,8 @@ python scripts/validate_code.py --quick
 This repository uses an installed `collab` file-locking runtime to prevent merge conflicts when multiple contributors work concurrently.
 
 The runtime is pinned as `collab-runtime==0.7.0` in `requirements-dev.txt` and installed via
-`setup-dev.ps1` (or `pip install -r requirements-dev.txt`). **Never** install the unrelated
+the dev setup script (`setup-dev.ps1` on Windows, `setup-dev.sh` on Linux/macOS) or
+`pip install -r requirements-dev.txt`. **Never** install the unrelated
 public `collab` package from PyPI. To change the version, edit the pin in
 `requirements-dev.txt` — see README → "Collab runtime (file locking)".
 
@@ -571,4 +572,4 @@ how small the task. Use the format:
 This helps provide context for future readers and keeps the TODO relevant and
 actionable as the project evolves.
 
-_Updated June 7, 2026_
+_Updated June 9, 2026_

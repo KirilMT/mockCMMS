@@ -114,20 +114,28 @@ mockCMMS/
 ## Setup
 
 ```powershell
-# Production dependencies + venv
-.\scripts\setup.ps1
-
-# Dev dependencies (testing, linting)
-.\scripts\setup-dev.ps1
-
-# Start the server
-python run.py
+# Windows (PowerShell)
+.\scripts\setup.ps1        # Production dependencies + venv
+.\scripts\setup-dev.ps1    # Dev dependencies (testing, linting)
+python run.py              # Start the server
 ```
 
+```bash
+# macOS / Linux
+bash scripts/setup.sh      # Production dependencies + venv
+bash scripts/setup-dev.sh  # Dev dependencies (testing, linting)
+python run.py              # Start the server
+```
+
+The `.ps1` (Windows) and `.sh` (Linux/macOS) setup scripts are functional
+mirrors. The `.sh` scripts run fully non-interactively under CI / AI agents
+(detected via `CI` / `GITHUB_ACTIONS` / `CURSOR_AGENT`), so RoboDev and CI never
+block on prompts.
+
 **Collab file locking:** `collab-runtime==0.7.0` in `requirements-dev.txt` (installed by
-`setup-dev.ps1`). Never install the bare `collab` PyPI package — it is an unrelated project
-with no CLI. See README → "Collab runtime (file locking)" for commands, hooks, and
-verification.
+`setup-dev.ps1` / `setup-dev.sh`). Never install the bare `collab` PyPI package — it is an
+unrelated project with no CLI. See README → "Collab runtime (file locking)" for commands,
+hooks, and verification.
 
 **Modular apps** — toggle in `.env`:
 
