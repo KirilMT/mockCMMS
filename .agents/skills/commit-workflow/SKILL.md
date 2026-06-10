@@ -200,6 +200,46 @@ the dependency first) or **rebase** onto it before merging.
 
 ---
 
+## CI-Skip Markers — Never Put Them in Commit Messages or PR Bodies
+
+GitHub Actions skips `push` / `pull_request` workflow runs when the commit
+message carries a CI-skip instruction. Two forms exist (per the official
+"Skipping workflow runs" docs, GHES included):
+
+- **Bracketed tokens anywhere in the message** (subject **or** body): `[skip ci]`,
+  `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`.
+- A **`skip-checks: true`** (or `skip-checks:true`) **trailer** — last trailer,
+  preceded by two blank lines, at the very end of the message.
+
+A commit carrying either form **creates no workflow run at all**. (Note:
+`***NO_CI***` is an Azure DevOps marker and is **not** honored by GitHub.)
+
+**The squash-merge trap (this has broken `main` before):** squash-merging folds
+**every** branch commit's message into the squash commit body. If _any_ of those
+commit messages contains a CI-skip marker — even one merely _describing_ it in
+prose — the squash commit on `main` is treated as skip-CI and **CI, Release, and
+every other push-triggered workflow silently do not run** after the merge.
+
+Rules to prevent it:
+
+- **Never write a bracketed CI-skip marker (or a `skip-checks` trailer) in a
+  commit message or PR description.** When you must refer to the concept, write
+  it WITHOUT brackets — e.g. "the CI-skip marker" or "skip-CI handling" — never
+  the literal token.
+- **Do not rely on CI-skip markers for loop prevention.** On this GHES, pushes
+  made with the default `GITHUB_TOKEN` do not trigger new workflow runs, and a
+  re-run that regenerates identical output commits nothing — both terminate
+  loops without any marker.
+- **When squash-merging a PR, review the pre-filled squash message** and strip
+  any CI-skip marker before confirming, so the merge commit always runs CI.
+
+If CI did not run after a merge, check the merge commit message for a marker
+(`gh api repos/<owner>/<repo>/commits/main --jq .commit.message`). Recover by
+re-running skipped workflows that expose `workflow_dispatch`
+(`gh workflow run <file> --ref main`); the next normal push reconciles the rest.
+
+---
+
 ## Release Process (Do Not Trigger)
 
 Releases are handled automatically by Google Release Please via the CI/CD pipeline (`release.yml`). AI agents should **never** trigger releases manually, update `CHANGELOG.md`, or modify version tags. Release Please generates all changelogs and version bumps automatically based on Conventional Commit types (`feat` → minor, `fix` → patch).
@@ -216,4 +256,4 @@ The following commit types are supported and recognized by changelog generation:
 
 **Use only these types in your commit messages.**
 
-_Updated June 9, 2026_
+_Updated June 10, 2026_

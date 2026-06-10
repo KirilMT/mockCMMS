@@ -155,40 +155,87 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Upload coverage.xml for badge publish
+      # The README coverage badge is refreshed on pull requests (see the
+      # refresh-coverage-badge job), so the badge is current by the time a PR
+      # merges to main. Publish coverage.xml as a same-run artifact for that
+      # job. Same-repo PRs only: fork PRs cannot push the refreshed badge back.
+      - name: Upload coverage.xml for badge refresh
         if: >-
-          github.event_name == 'push' &&
-          github.ref == 'refs/heads/main'
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v3
         with:
           name: coverage-xml
           path: coverage.xml
           retention-days: 1
 
-  # Regenerate the README coverage badge after a successful push to main.
-  # Runs in the SAME workflow run as python-tests, so the coverage-xml artifact
-  # is downloaded same-run (the v3 backend's native mode — no cross-run run-id,
-  # which v3 does not support). The bot commit carries `[skip ci]`, so GitHub's
-  # native skip prevents this badge commit from re-triggering CI (no new run is
-  # created). continue-on-error keeps a transient badge failure from marking
-  # the main CI run red — this job must never gate the build.
-  publish-coverage-badge:
-    name: Publish Coverage Badge
+  # Keep the README coverage badge current WITHOUT ever pushing to the protected
+  # main branch. On a pull request, regenerate the badge from THIS run's
+  # coverage.xml and commit it to the PR head branch, so the up-to-date badge
+  # reaches main through the normal protected merge (the README references it by
+  # relative path on the default branch, which renders reliably).
+  #
+  # The badge commit is pushed with a GitHub App installation token — the SAME
+  # mechanism release.yml uses — so the new head commit re-triggers the PR's
+  # required checks. The default GITHUB_TOKEN does NOT trigger workflow runs, so
+  # a token-pushed head would stay unchecked ("Expected" forever) and block the
+  # merge. No CI-skip markers are used anywhere: loop termination is natural —
+  # the re-run regenerates an identical badge, so the second pass commits
+  # nothing and stops. continue-on-error keeps a transient failure from marking
+  # the run red; the job is non-gating. It only runs for same-repo PRs (fork
+  # PRs cannot push back) when the App is configured.
+  refresh-coverage-badge:
+    name: Refresh Coverage Badge
     runs-on: self-hosted
     needs: [python-tests]
     continue-on-error: true
     if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.python-tests.result == 'success'
+      github.event_name == 'pull_request' &&
+      needs.python-tests.result == 'success' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.RELEASE_PLEASE_APP_ID != ''
     permissions:
       contents: write
     steps:
+      # First checkout (default credentials) only provides the token script.
       - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          ref: main
+          node-version: "20"
+
+      # Mint a GitHub App installation token so the badge commit pushed below
+      # re-triggers the PR's required checks. The script always exits 0 and
+      # falls back to GITHUB_TOKEN on any problem; the job's `if` already
+      # requires RELEASE_PLEASE_APP_ID to be set.
+      - name: Generate badge-push token (GitHub App)
+        id: app-token
+        shell: bash
+        env:
+          GH_API_URL: ${{ github.api_url }}
+          APP_ID: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/scripts/generate-app-token.mjs
+
+      # Everything below is gated on the App token actually being minted. The
+      # generator exits 0 without an output on any error, and a
+      # GITHUB_TOKEN-authored push would not re-trigger the required checks
+      # (leaving the PR's checks "Expected" forever). Skipping when there is no
+      # token both avoids that broken state and stops the remaining steps from
+      # running for nothing — the badge job is non-gating, so skipping is safe.
+      - name: Re-check out PR head with App token
+        if: steps.app-token.outputs.token != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          persist-credentials: true
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Python 3.12
+        if: steps.app-token.outputs.token != ''
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -196,20 +243,29 @@ jobs:
       # Install the exact genbadge pin from requirements-dev.txt so the CI and
       # dev environments cannot silently diverge (single source of truth).
       - name: Install genbadge
+        if: steps.app-token.outputs.token != ''
         run: |
           pin="$(grep 'genbadge\[coverage\]' requirements-dev.txt)"
           python -m pip install "${pin}"
 
       - name: Download coverage.xml (same run)
+        if: steps.app-token.outputs.token != ''
         uses: actions/download-artifact@v3
         with:
           name: coverage-xml
           path: .
 
       - name: Generate coverage badge
+        if: steps.app-token.outputs.token != ''
         run: python scripts/validate_code.py --update-coverage-badge
 
-      - name: Commit coverage badge
+      # The branch ref is passed via env (never interpolated into the script) to
+      # prevent shell/expression injection from an attacker-named branch.
+      - name: Commit badge to the PR branch (only if changed)
+        if: steps.app-token.outputs.token != ''
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email \
@@ -218,9 +274,8 @@ jobs:
           if git diff --cached --quiet; then
             echo "Coverage badge unchanged."
           else
-            git commit -m "chore(ci): update coverage badge [skip ci]"
-            git pull --rebase origin main || { git rebase --abort; exit 1; }
-            git push origin HEAD:main
+            git commit -m "chore: update coverage badge"
+            git push origin "HEAD:${HEAD_REF}"
           fi
 
   jest-tests:
