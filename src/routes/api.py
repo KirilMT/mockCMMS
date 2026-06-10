@@ -3,7 +3,7 @@ from datetime import datetime
 from functools import wraps
 
 from flask import Blueprint, jsonify, request, session
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from src.services.db_utils import (
     Asset,
@@ -15,6 +15,11 @@ from src.services.db_utils import (
     TableConfiguration,
     User,
     db,
+)
+from src.services.settings_service import (
+    ALLOWED_SETTING_MODULES,
+    generate_setting_value,
+    is_allowed_setting_category,
 )
 
 api_bp = Blueprint("api", __name__)
@@ -56,11 +61,21 @@ def validate_json_data(required_fields=None):
     return data, None
 
 
-def safe_commit():
-    """Commit with rollback on error."""
+def safe_commit(integrity_conflict=None):
+    """Commit with rollback on error.
+
+    Args:
+        integrity_conflict: Optional ``(response, status_code)`` tuple returned
+            on ``IntegrityError`` instead of the generic 500 response.
+    """
     try:
         db.session.commit()
         return True, None
+    except IntegrityError:
+        db.session.rollback()
+        if integrity_conflict is not None:
+            return False, integrity_conflict
+        return False, (jsonify({"error": "Database error occurred"}), 500)
     except SQLAlchemyError:
         db.session.rollback()
         return False, (jsonify({"error": "Database error occurred"}), 500)
@@ -624,13 +639,6 @@ def remove_default_table_config(page_name, config_id):
 
 
 # --- Settings Endpoints ---
-_ALLOWED_SETTING_MODULES = {
-    "assets",
-    "maintenance_orders",
-    "spare_parts",
-    "simulation",
-    "users",
-}
 
 
 @api_bp.route("/v1/settings", methods=["GET"])
@@ -666,33 +674,52 @@ def get_setting(setting_id):
 @api_bp.route("/v1/settings", methods=["POST"])
 @login_required
 def create_setting():
-    """Create a new setting."""
-    data, error = validate_json_data(["category", "value", "display_name", "module"])
+    """Create a new setting.
+
+    The internal ``value`` key is auto-generated from the display name when not
+    explicitly provided, so callers normally only supply a display name.
+    """
+    data, error = validate_json_data(["category", "display_name", "module"])
     if error:
         return error
 
-    if data["module"] not in _ALLOWED_SETTING_MODULES:
+    if data["module"] not in ALLOWED_SETTING_MODULES:
         return jsonify({"error": "Invalid module"}), 400
 
-    existing = Setting.query.filter_by(
-        category=data["category"], value=data["value"]
-    ).first()
-    if existing:
-        return (
-            jsonify({"error": "Setting with this category/value already exists"}),
-            409,
-        )
+    if not is_allowed_setting_category(data["module"], data["category"]):
+        return jsonify({"error": "Invalid category for this module"}), 400
+
+    provided_value = str(data.get("value", "")).strip()
+    if provided_value:
+        existing = Setting.query.filter_by(
+            category=data["category"], value=provided_value
+        ).first()
+        if existing:
+            return (
+                jsonify({"error": "Setting with this category/value already exists"}),
+                409,
+            )
+        value = provided_value
+    else:
+        try:
+            value = generate_setting_value(data["category"], data["display_name"])
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 409
 
     new_setting = Setting(
         category=data["category"],
-        value=data["value"],
+        value=value,
         display_name=data["display_name"],
         module=data["module"],
         sort_order=data.get("sort_order", 0),
         is_active=data.get("is_active", True),
     )
     db.session.add(new_setting)
-    success, error = safe_commit()
+    duplicate_conflict = (
+        jsonify({"error": "Setting with this category/value already exists"}),
+        409,
+    )
+    success, error = safe_commit(integrity_conflict=duplicate_conflict)
     if not success:
         return error
     return jsonify(new_setting.to_dict()), 201

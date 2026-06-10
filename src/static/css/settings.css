@@ -1,0 +1,29 @@
+.settings-container {
+  padding: 20px;
+}
+
+.settings-module-label {
+  font-weight: 600;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6c757d;
+  padding: 12px 12px 4px;
+  margin-top: 6px;
+  border-top: 1px solid #e9ecef;
+}
+
+.settings-module-label.first {
+  border-top: none;
+  margin-top: 0;
+}
+
+.settings-nav .nav-link.settings-sublink {
+  padding: 6px 12px 6px 28px;
+  font-size: 0.92rem;
+}
+
+.settings-nav .nav-link.settings-sublink .badge {
+  font-size: 0.65rem;
+  vertical-align: middle;
+}

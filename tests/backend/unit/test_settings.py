@@ -5,8 +5,14 @@ import pytest
 
 from src.services.db_utils import Setting, db
 from src.services.settings_service import (
+    ALLOWED_SETTING_MODULES,
+    SETTINGS_MODULE_DEFINITIONS,
+    generate_setting_value,
     get_settings_for_category,
     get_settings_for_module,
+    get_settings_page_modules,
+    is_allowed_setting_category,
+    slugify_setting_value,
 )
 
 
@@ -99,6 +105,54 @@ class TestSettingModel:
 
 class TestSettingsService:
     """Tests for the settings_service helper functions."""
+
+    def test_allowed_modules_match_definitions(self):
+        """Canonical module IDs stay in sync with page definitions."""
+        assert ALLOWED_SETTING_MODULES == {m["id"] for m in SETTINGS_MODULE_DEFINITIONS}
+
+    def test_is_allowed_setting_category(self):
+        """Category allowlist rejects unknown keys per module."""
+        assert is_allowed_setting_category("assets", "asset_type") is True
+        assert is_allowed_setting_category("assets", "bogus") is False
+        assert is_allowed_setting_category("reporting", "anything") is False
+
+    def test_get_settings_page_modules_respects_flags(self):
+        """Optional apps are omitted when their feature flag is off."""
+
+        def all_off(_flag, _default):
+            return False
+
+        modules = get_settings_page_modules(all_off)
+        ids = {m["id"] for m in modules}
+        assert "reporting" not in ids
+        assert "planning" not in ids
+        assert "assets" in ids
+
+    def test_slugify_setting_value(self):
+        """Slugify normalises display names into stable internal keys."""
+        assert slugify_setting_value("Heavy Conveyor") == "heavy_conveyor"
+        assert slugify_setting_value("  ") == "value"
+
+    def test_generate_setting_value_unique_suffix(self, app, sample_setting):
+        """Auto-generated values append a suffix when the base slug exists."""
+        with app.app_context():
+            assert generate_setting_value("asset_type", "Robot") == "robot_2"
+
+    def test_generate_setting_value_raises_after_max_attempts(self, app):
+        """Value generation stops after a bounded number of collision retries."""
+        with app.app_context():
+            for i in range(101):
+                db.session.add(
+                    Setting(
+                        category="slug_cap",
+                        value="dup" if i == 0 else "dup_{}".format(i + 1),
+                        display_name="Dup {}".format(i),
+                        module="assets",
+                    )
+                )
+            db.session.commit()
+            with pytest.raises(ValueError, match="100 attempts"):
+                generate_setting_value("slug_cap", "Dup")
 
     def test_get_settings_for_category(self, app, sample_settings):
         """Test fetching active settings for a category."""

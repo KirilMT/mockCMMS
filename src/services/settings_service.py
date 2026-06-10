@@ -1,7 +1,126 @@
 # src/services/settings_service.py
-"""Service helpers for the Setting model."""
+"""Service helpers and canonical metadata for the Setting model."""
+
+import re
 
 from .db_utils import Setting
+
+_MAX_VALUE_GENERATION_ATTEMPTS = 100
+
+# Single source of truth for settings modules shown on /settings and validated
+# by the settings API. ``categories`` defines display order on the page and the
+# allowlist for POST /api/v1/settings. ``flag``/``default`` gate modular apps.
+SETTINGS_MODULE_DEFINITIONS = [
+    {
+        "id": "assets",
+        "label": "Assets",
+        "icon": "fa-cubes",
+        "categories": ["asset_type", "cost_center", "asset_status"],
+    },
+    {
+        "id": "maintenance_orders",
+        "label": "Maintenance Orders",
+        "icon": "fa-clipboard-list",
+        "categories": [
+            "order_type",
+            "mo_category",
+            "mo_status",
+            "priority",
+            "frequency",
+        ],
+    },
+    {
+        "id": "spare_parts",
+        "label": "Spare Parts",
+        "icon": "fa-boxes",
+        "categories": ["manufacturer", "part_location"],
+    },
+    {
+        "id": "users",
+        "label": "Users",
+        "icon": "fa-users",
+        "categories": ["user_role"],
+    },
+    {
+        "id": "reporting",
+        "label": "Reporting",
+        "icon": "fa-chart-line",
+        "categories": [],
+        "flag": "REPORTING_ENABLED",
+        "default": "false",
+    },
+    {
+        "id": "planning",
+        "label": "Planning",
+        "icon": "fa-project-diagram",
+        "categories": [],
+        "flag": "PLANNING_ENABLED",
+        "default": "true",
+    },
+    {
+        "id": "simulation",
+        "label": "Simulation",
+        "icon": "fa-vial",
+        "categories": ["availability_status"],
+    },
+]
+
+ALLOWED_SETTING_MODULES = frozenset(m["id"] for m in SETTINGS_MODULE_DEFINITIONS)
+
+ALLOWED_CATEGORIES_BY_MODULE = {
+    m["id"]: frozenset(m["categories"]) for m in SETTINGS_MODULE_DEFINITIONS
+}
+
+
+def is_allowed_setting_category(module, category):
+    """Return True when ``category`` is valid for the given settings module."""
+    allowed = ALLOWED_CATEGORIES_BY_MODULE.get(module)
+    if allowed is None:
+        return False
+    return category in allowed
+
+
+def slugify_setting_value(text):
+    """Build a lowercase, underscore-delimited key from free text."""
+    slug = re.sub(r"[^a-z0-9]+", "_", (text or "").strip().lower()).strip("_")
+    return slug or "value"
+
+
+def generate_setting_value(category, display_name):
+    """Derive a unique internal ``value`` for a category from a display name.
+
+    The ``value`` is an immutable machine key (like an auto-assigned ID): users
+    only provide a display name and the key is generated here, staying unique
+    within its category.
+    """
+    base = slugify_setting_value(display_name)
+    candidate = base
+    suffix = 2
+    while Setting.query.filter_by(category=category, value=candidate).first():
+        if suffix > _MAX_VALUE_GENERATION_ATTEMPTS:
+            raise ValueError(
+                "Could not generate a unique setting value after {} attempts".format(
+                    _MAX_VALUE_GENERATION_ATTEMPTS
+                )
+            )
+        candidate = "{}_{}".format(base, suffix)
+        suffix += 1
+    return candidate
+
+
+def get_settings_page_modules(is_enabled):
+    """Return module definitions visible on the settings page.
+
+    Args:
+        is_enabled: Callable ``(flag_name, default) -> bool`` (e.g. get_env_bool).
+    """
+    modules = []
+    for module_def in SETTINGS_MODULE_DEFINITIONS:
+        flag = module_def.get("flag")
+        if flag and not is_enabled(flag, module_def.get("default", "false")):
+            continue
+        modules.append(module_def)
+    return modules
 
 
 def get_settings_for_category(category):

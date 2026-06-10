@@ -4,7 +4,7 @@ html {
 }
 
 #sidebar-wrapper {
-  min-height: 100vh;
+  height: calc(100vh - 56px);
   width: 0;
   position: fixed;
   top: 56px;
@@ -12,9 +12,23 @@ html {
   z-index: 1030;
   background-color: #343a40;
   overflow-x: hidden;
+  overflow-y: auto;
   transition: 0.25s;
   padding-top: 10px;
   color: #fff;
+  display: flex;
+  flex-direction: column;
+}
+
+#sidebar-wrapper .list-group {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Pin the divider + Settings + Sim Tools group to the bottom of the sidebar. */
+.sidebar-bottom {
+  margin-top: auto;
 }
 
 #sidebar-wrapper.toggled {

@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - Mock CMMS{% endblock %}
+{% block extra_css %}
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/settings.css') }}">
+{% endblock %}
+{% block content %}
+    <div class="settings-container">
+        <div class="row mb-4">
+            <div class="col-md-12">
+                <h1>
+                    <i class="fas fa-cogs"></i> Settings
+                </h1>
+                <p class="text-muted">
+                    Manage the dropdown and reference data used across the application.
+                </p>
+            </div>
+        </div>
+        <div class="row">
+            <!-- Module navigation with sub-sections (vertical pills) -->
+            <div class="col-md-3">
+                <div class="nav flex-column nav-pills settings-nav"
+                     id="settings-tab"
+                     role="tablist"
+                     aria-orientation="vertical">
+                    {% for m in modules %}
+                        <div class="settings-module-label {% if loop.first %}first{% endif %}">
+                            <i class="fas {{ m.icon }} mr-2"></i> {{ m.label }}
+                        </div>
+                        <a class="nav-link settings-sublink {% if loop.first %}active{% endif %}"
+                           id="tab-{{ m.id }}-dropdowns"
+                           data-toggle="pill"
+                           href="#pane-{{ m.id }}-dropdowns"
+                           role="tab"
+                           aria-controls="pane-{{ m.id }}-dropdowns"
+                           aria-selected="{{ 'true' if loop.first else 'false' }}">
+                            Dropdown Options
+                        </a>
+                        <a class="nav-link settings-sublink disabled"
+                           href="#"
+                           tabindex="-1"
+                           aria-disabled="true">
+                            Fields <span class="badge badge-light">soon</span>
+                        </a>
+                    {% endfor %}
+                </div>
+            </div>
+            <!-- Module content -->
+            <div class="col-md-9">
+                <div class="tab-content" id="settings-tabContent">
+                    {% for m in modules %}
+                        <div class="tab-pane fade {% if loop.first %}show active{% endif %}"
+                             id="pane-{{ m.id }}-dropdowns"
+                             role="tabpanel"
+                             aria-labelledby="tab-{{ m.id }}-dropdowns">
+                            <div class="settings-module"
+                                 data-settings-module="{{ m.id }}"
+                                 data-categories="{{ m.categories | join(',') }}">
+                                <div class="text-center text-muted py-4">
+                                    <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
+                                </div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Add/Edit Setting Modal -->
+    <div class="modal fade"
+         id="settingFormModal"
+         tabindex="-1"
+         role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="settingFormModalTitle">Add Value</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="settingForm">
+                        <input type="hidden" id="settingId">
+                        <input type="hidden" id="settingModule">
+                        <input type="hidden" id="settingCategory">
+                        <div class="form-group">
+                            <label for="settingDisplayName">
+                                Display Name <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="settingDisplayName"
+                                   required
+                                   maxlength="255">
+                            <small class="form-text text-muted">
+                                Shown to users. The internal key is assigned automatically.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="settingSortOrder">Sort Order</label>
+                            <input type="number"
+                                   class="form-control"
+                                   id="settingSortOrder"
+                                   value="0"
+                                   min="0">
+                        </div>
+                        <div class="form-group form-check">
+                            <input type="checkbox" class="form-check-input" id="settingIsActive" checked>
+                            <label class="form-check-label" for="settingIsActive">Active</label>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="settingFormSave">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+{% block extra_js %}
+    <script src="{{ url_for('static', filename='js/pages/settings-page.js') }}"></script>
+{% endblock %}

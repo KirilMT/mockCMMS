@@ -20,6 +20,20 @@ class TestMainRoutes:
         response = auth_client.get("/maintenance_grid/1,2,3")
         assert response.status_code == 200
 
+    def test_settings_page_loads(self, auth_client):
+        """Test GET /settings returns the settings page with module tabs."""
+        response = auth_client.get("/settings")
+        assert response.status_code == 200
+        assert b"Settings" in response.data
+        assert b'data-settings-module="assets"' in response.data
+        assert b'data-settings-module="maintenance_orders"' in response.data
+
+    def test_settings_page_requires_login(self, client):
+        """Test GET /settings redirects to login when unauthenticated."""
+        response = client.get("/settings", follow_redirects=False)
+        assert response.status_code in (302, 303)
+        assert "/login" in response.location
+
     def test_shift_calendar_page_loads(self, auth_client):
         """Test GET /shift_calendar returns calendar page."""
         response = auth_client.get("/shift_calendar")

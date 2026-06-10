@@ -4,6 +4,8 @@
 import json
 from unittest.mock import patch
 
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
 from src.services.db_utils import Setting, db
 
 
@@ -99,6 +101,42 @@ class TestCreateSetting:
             assert data["value"] == "conveyor"
             assert data["display_name"] == "Conveyor"
             assert data["module"] == "assets"
+
+    def test_create_setting_auto_generates_value(self, client, app, logged_in_user):
+        """Value is derived from the display name when not supplied."""
+        with app.app_context():
+            payload = {
+                "category": "asset_type",
+                "display_name": "Heavy Conveyor",
+                "module": "assets",
+            }
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 201
+            data = response.get_json()
+            assert data["value"] == "heavy_conveyor"
+            assert data["display_name"] == "Heavy Conveyor"
+
+    def test_create_setting_auto_value_stays_unique(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """Auto-generated values get a numeric suffix to stay unique."""
+        with app.app_context():
+            payload = {
+                "category": "asset_type",
+                "display_name": "Robot",
+                "module": "assets",
+            }
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 201
+            assert response.get_json()["value"] == "robot_2"
 
     def test_create_setting_missing_fields(self, client, app, logged_in_user):
         """Test creating a setting with missing required fields."""
@@ -232,15 +270,14 @@ class TestSettingsErrorPaths:
         """A DB commit failure on create returns 500."""
         with app.app_context():
             with patch(
-                "src.routes.api.safe_commit",
-                return_value=(False, ({"error": "FAIL"}, 500)),
+                "src.routes.api.db.session.commit",
+                side_effect=SQLAlchemyError("fail"),
             ):
                 response = client.post(
                     "/api/v1/settings",
                     data=json.dumps(
                         {
                             "category": "asset_type",
-                            "value": "commitfail",
                             "display_name": "Commit Fail",
                             "module": "assets",
                         }
@@ -248,6 +285,69 @@ class TestSettingsErrorPaths:
                     content_type="application/json",
                 )
                 assert response.status_code == 500
+                assert response.get_json()["error"] == "Database error occurred"
+
+    def test_create_setting_integrity_error_returns_409(
+        self, client, app, logged_in_user
+    ):
+        """A unique-constraint violation on create returns 409."""
+        with app.app_context():
+            with patch(
+                "src.routes.api.db.session.commit",
+                side_effect=IntegrityError("stmt", {}, Exception("dup")),
+            ):
+                response = client.post(
+                    "/api/v1/settings",
+                    data=json.dumps(
+                        {
+                            "category": "asset_type",
+                            "display_name": "Duplicate",
+                            "module": "assets",
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                assert response.status_code == 409
+                assert "already exists" in response.get_json()["error"]
+
+    def test_create_setting_value_generation_exhausted(
+        self, client, app, logged_in_user
+    ):
+        """When slug generation is exhausted the API returns 409."""
+        with app.app_context():
+            with patch(
+                "src.routes.api.generate_setting_value",
+                side_effect=ValueError("Could not generate a unique setting value"),
+            ):
+                response = client.post(
+                    "/api/v1/settings",
+                    data=json.dumps(
+                        {
+                            "category": "asset_type",
+                            "display_name": "Too Many",
+                            "module": "assets",
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                assert response.status_code == 409
+
+    def test_create_setting_invalid_category(self, client, app, logged_in_user):
+        """An unknown category for a module is rejected with 400."""
+        with app.app_context():
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(
+                    {
+                        "category": "not_a_real_category",
+                        "display_name": "Bad",
+                        "module": "assets",
+                    }
+                ),
+                content_type="application/json",
+            )
+            assert response.status_code == 400
+            assert response.get_json()["error"] == "Invalid category for this module"
 
     def test_create_setting_invalid_module(self, client, app, logged_in_user):
         """An unknown module is rejected with 400."""

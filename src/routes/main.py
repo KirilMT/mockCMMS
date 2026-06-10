@@ -296,6 +296,17 @@ def maintenance_grid_page(ids):
     return render_template("maintenance_grid.html", ids=ids)
 
 
+@main_bp.route("/settings")
+@login_required
+def settings_page():
+    """Render the dedicated settings page for managing reference data."""
+    from src.app import get_env_bool
+    from src.services.settings_service import get_settings_page_modules
+
+    modules = get_settings_page_modules(get_env_bool)
+    return render_template("settings.html", modules=modules)
+
+
 # --- Asset Routes ---
 @main_bp.route("/assets")
 @login_required
