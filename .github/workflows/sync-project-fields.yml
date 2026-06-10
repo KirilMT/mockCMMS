@@ -5,6 +5,13 @@ name: Sync Project Fields from Issue Labels
 # aligned with issue labels. Labels are the source of truth; project fields
 # are the display/sort layer on org project #1.
 #
+# Triggers on issue label changes (the source of truth). GitHub Actions has no
+# workflow trigger for Projects (v2) item events — `projects_v2_item` is a
+# webhook event, not a valid `on:` key, and including it makes the whole file an
+# "Invalid workflow file" that never runs. So adding an issue to the board does
+# not fire this workflow; its fields reconcile on the next label change, or run
+# it on demand via workflow_dispatch for a specific issue (also the smoke test).
+#
 # The default GITHUB_TOKEN cannot write org-owned Projects (v2), so this
 # workflow mints a GitHub App installation token (same App as release.yml and
 # management-report.yml). The App must have:
@@ -17,9 +24,13 @@ name: Sync Project Fields from Issue Labels
 
 "on":
   issues:
-    types: [opened, labeled, unlabeled]
-  projects_v2_item:
-    types: [created, edited]
+    types: [opened, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to sync to the Roadmap project board"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -33,7 +44,7 @@ jobs:
       group: >-
         sync-project-fields-${{
           github.event.issue.number
-          || github.event.projects_v2_item.content_node_id
+          || inputs.issue_number
           || github.run_id
         }}
       cancel-in-progress: true
@@ -46,49 +57,19 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const event = context.payload;
-            if (event.issue && event.issue.number) {
-              core.setOutput('number', String(event.issue.number));
-              return;
-            }
-            const item = event.projects_v2_item;
-            if (!item || item.content_type !== 'Issue') {
-              core.info('Not an issue event; skipping.');
+            const payload = context.payload;
+            // `issues` events carry the issue directly; workflow_dispatch
+            // carries the operator-supplied issue number as an input.
+            const fromEvent = payload.issue && payload.issue.number;
+            const fromInput = payload.inputs && payload.inputs.issue_number;
+            const raw = fromEvent || fromInput;
+            const number = Number.parseInt(raw, 10);
+            if (!Number.isInteger(number) || number <= 0) {
+              core.info('No valid issue number in this event; skipping.');
               core.setOutput('number', '');
               return;
             }
-            const nodeId = item.content_node_id;
-            if (!nodeId) {
-              core.setOutput('number', '');
-              return;
-            }
-            const result = await github.graphql(
-              `query($id: ID!) {
-                node(id: $id) {
-                  ... on Issue { number repository { nameWithOwner } }
-                }
-              }`,
-              { id: nodeId },
-            );
-            const issue = result.node;
-            if (!issue || !issue.number) {
-              core.warning('Could not resolve issue from project item.');
-              core.setOutput('number', '');
-              return;
-            }
-            const expected = context.repo.owner + '/' + context.repo.repo;
-            if (issue.repository.nameWithOwner !== expected) {
-              core.info(
-                'Issue belongs to ' +
-                  issue.repository.nameWithOwner +
-                  ', not ' +
-                  expected +
-                  '; skipping.',
-              );
-              core.setOutput('number', '');
-              return;
-            }
-            core.setOutput('number', String(issue.number));
+            core.setOutput('number', String(number));
 
       - name: Generate Projects write token (GitHub App)
         id: app-token
