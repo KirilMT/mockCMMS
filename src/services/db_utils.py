@@ -361,6 +361,36 @@ class SparePart(db.Model):  # type: ignore
         }
 
 
+class Setting(db.Model):  # type: ignore
+    """Configurable dropdown/reference data for modules."""
+
+    # pylint: disable=too-few-public-methods
+
+    id = Column(Integer, primary_key=True)
+    category = Column(String(100), nullable=False)
+    value = Column(String(255), nullable=False)
+    display_name = Column(String(255), nullable=False)
+    sort_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    module = Column(String(50), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("category", "value", name="uq_setting_category_value"),
+    )
+
+    def to_dict(self):
+        """Serialize Setting to dictionary."""
+        return {
+            "id": self.id,
+            "category": self.category,
+            "value": self.value,
+            "display_name": self.display_name,
+            "sort_order": self.sort_order,
+            "is_active": self.is_active,
+            "module": self.module,
+        }
+
+
 class TableConfiguration(db.Model):  # type: ignore
     """Table configuration model for user preferences."""
 

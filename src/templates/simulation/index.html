@@ -9,6 +9,14 @@
                 Generate realistic data and simulate operational events to test system response.
             </p>
         </div>
+        <div class="col-md-2 text-right">
+            <button class="btn btn-outline-secondary"
+                    data-toggle="modal"
+                    data-target="#settingsModal"
+                    title="Module Settings">
+                <i class="fas fa-cog"></i> Settings
+            </button>
+        </div>
     </div>
     <!-- Stats Cards -->
     <div class="row mb-4">
@@ -159,11 +167,9 @@
                         </select>
                         <label class="my-1 mr-2" for="statusSelect">New Status:</label>
                         <select class="custom-select my-1 mr-sm-2" id="statusSelect" name="status">
-                            <option value="Available">Available</option>
-                            <option value="Busy">Busy</option>
-                            <option value="Sick">Sick</option>
-                            <option value="Vacation">Vacation</option>
-                            <option value="Training">Training</option>
+                            {% for setting in availability_statuses %}
+                                <option value="{{ setting.value }}">{{ setting.display_name }}</option>
+                            {% endfor %}
                         </select>
                         <button type="submit" class="btn btn-info my-1">Update Status</button>
                     </form>
@@ -171,4 +177,11 @@
             </div>
         </div>
     </div>
+    {% set settings_module = "simulation" %}
+
+    {% include "components/settings_modal.html" %}
+
+{% endblock %}
+{% block extra_js %}
+    <script src="{{ url_for('static', filename='js/pages/settings.js') }}"></script>
 {% endblock %}

@@ -10,6 +10,7 @@ from .db_utils import (
     Asset,
     MaintenanceOrder,
     Role,
+    Setting,
     Skill,
     SparePart,
     Team,
@@ -299,9 +300,175 @@ def _create_spare_parts(parts_data, logger):
     logger.info(f"Processed {len(parts_data)} spare parts.")
 
 
+_DEFAULT_SETTINGS = [
+    # Assets module
+    {
+        "category": "asset_type",
+        "module": "assets",
+        "values": [
+            ("department", "Department"),
+            ("location", "Location"),
+            ("line", "Line"),
+            ("station", "Station"),
+            ("tooling", "Tooling"),
+            ("robot", "Robot"),
+        ],
+    },
+    {
+        "category": "cost_center",
+        "module": "assets",
+        "values": [
+            ("paint", "Paint"),
+            ("assembly", "Assembly"),
+            ("biw", "BIW"),
+        ],
+    },
+    {
+        "category": "asset_status",
+        "module": "assets",
+        "values": [
+            ("Operational", "Operational"),
+            ("Under Maintenance", "Under Maintenance"),
+            ("Down", "Down"),
+            ("Retired", "Retired"),
+        ],
+    },
+    # Maintenance Orders module
+    {
+        "category": "order_type",
+        "module": "maintenance_orders",
+        "values": [
+            ("PM", "PM (Preventive Maintenance)"),
+            ("Reactive", "Reactive"),
+            ("Corrective", "Corrective"),
+        ],
+    },
+    {
+        "category": "mo_category",
+        "module": "maintenance_orders",
+        "values": [
+            ("Engineering", "Engineering"),
+            ("General", "General"),
+            ("Safety", "Safety"),
+            ("Quality", "Quality"),
+        ],
+    },
+    {
+        "category": "mo_status",
+        "module": "maintenance_orders",
+        "values": [
+            ("Open", "Open"),
+            ("In Progress", "In Progress"),
+            ("Scheduled", "Scheduled"),
+            ("Completed", "Completed"),
+            ("Cancelled", "Cancelled"),
+        ],
+    },
+    {
+        "category": "priority",
+        "module": "maintenance_orders",
+        "values": [
+            ("Undefined", "Undefined"),
+            ("Low", "Low"),
+            ("Medium", "Medium"),
+            ("High", "High"),
+            ("Critical", "Critical"),
+        ],
+    },
+    {
+        "category": "frequency",
+        "module": "maintenance_orders",
+        "values": [
+            ("daily", "Daily"),
+            ("weekly", "Weekly"),
+            ("monthly", "Monthly"),
+            ("quarterly", "Quarterly"),
+            ("yearly", "Yearly"),
+            ("one-time", "One-time"),
+        ],
+    },
+    # Simulation module
+    {
+        "category": "availability_status",
+        "module": "simulation",
+        "values": [
+            ("Available", "Available"),
+            ("Busy", "Busy"),
+            ("Sick", "Sick"),
+            ("Vacation", "Vacation"),
+            ("Training", "Training"),
+            ("On Call", "On Call"),
+        ],
+    },
+    # Spare Parts module
+    {
+        "category": "manufacturer",
+        "module": "spare_parts",
+        "values": [
+            ("Industrial Parts Co.", "Industrial Parts Co."),
+            ("Global Spares", "Global Spares"),
+            ("Tech Components Ltd.", "Tech Components Ltd."),
+            ("Precision Engineering", "Precision Engineering"),
+            ("Reliable Motors Inc.", "Reliable Motors Inc."),
+        ],
+    },
+    {
+        "category": "part_location",
+        "module": "spare_parts",
+        "values": [
+            ("Warehouse A", "Warehouse A"),
+            ("Warehouse B", "Warehouse B"),
+            ("Shelf 1", "Shelf 1"),
+            ("Shelf 2", "Shelf 2"),
+            ("Bin 101", "Bin 101"),
+            ("Bin 202", "Bin 202"),
+        ],
+    },
+    # Users module (availability_status is owned by the simulation module;
+    # category+value is globally unique — do not duplicate rows per module)
+    {
+        "category": "user_role",
+        "module": "users",
+        "values": [
+            ("Admin", "Admin"),
+            ("Manager", "Manager"),
+            ("Supervisor", "Supervisor"),
+            ("Technician", "Technician"),
+            ("Planner", "Planner"),
+            ("Viewer", "Viewer"),
+            ("Operator", "Operator"),
+        ],
+    },
+]
+
+
+def _create_settings(logger):
+    """Upsert default settings, adding any missing category/value pairs."""
+    count = 0
+    for group in _DEFAULT_SETTINGS:
+        category = group["category"]
+        module = group["module"]
+        for sort_order, (value, display_name) in enumerate(group["values"]):
+            setting, created = _get_or_create(Setting, category=category, value=value)
+            if created:
+                setting.display_name = display_name
+                setting.sort_order = sort_order
+                setting.module = module
+                count += 1
+    if count:
+        db.session.commit()
+        logger.info(f"Seeded {count} default settings.")
+    else:
+        logger.info("Default settings up to date.")
+
+
 def populate_dummy_data(logger):
     """Populates the database with initial dummy data."""
     logger = _get_seed_logger(logger)
+
+    # Settings are seeded independently so they exist even on pre-populated DBs
+    _create_settings(logger)
+
     logger.info("Checking if database needs to be populated.")
     first_role = Role.query.first()
     if first_role or User.query.first():

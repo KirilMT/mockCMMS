@@ -1,0 +1,343 @@
+# tests/backend/functional/test_settings_api.py
+"""Functional tests for the Settings API endpoints."""
+
+import json
+from unittest.mock import patch
+
+from src.services.db_utils import Setting, db
+
+
+class TestGetSettings:
+    """Tests for GET /api/v1/settings."""
+
+    def test_get_all_settings(self, client, app, sample_settings):
+        """Test retrieving all settings."""
+        with app.app_context():
+            response = client.get("/api/v1/settings")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert isinstance(data, list)
+            assert len(data) == 5
+
+    def test_filter_by_module(self, client, app, sample_settings):
+        """Test filtering settings by module."""
+        with app.app_context():
+            response = client.get("/api/v1/settings?module=assets")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert all(s["module"] == "assets" for s in data)
+            assert len(data) == 3
+
+    def test_filter_by_category(self, client, app, sample_settings):
+        """Test filtering settings by category."""
+        with app.app_context():
+            response = client.get("/api/v1/settings?category=asset_type")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert all(s["category"] == "asset_type" for s in data)
+            assert len(data) == 2
+
+    def test_filter_active_only(self, client, app, sample_settings):
+        """Test filtering only active settings."""
+        with app.app_context():
+            response = client.get("/api/v1/settings?active_only=true")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert all(s["is_active"] for s in data)
+            assert len(data) == 4
+
+    def test_combined_filters(self, client, app, sample_settings):
+        """Test combining module and category filters."""
+        with app.app_context():
+            response = client.get(
+                "/api/v1/settings?module=maintenance_orders&category=priority"
+            )
+            assert response.status_code == 200
+            data = response.get_json()
+            assert len(data) == 2
+
+
+class TestGetSetting:
+    """Tests for GET /api/v1/settings/<id>."""
+
+    def test_get_setting_by_id(self, client, app, sample_setting):
+        """Test retrieving a single setting by ID."""
+        with app.app_context():
+            response = client.get(f"/api/v1/settings/{sample_setting.id}")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert data["id"] == sample_setting.id
+            assert data["value"] == "robot"
+
+    def test_get_nonexistent_setting(self, client, app):
+        """Test 404 for a nonexistent setting."""
+        with app.app_context():
+            response = client.get("/api/v1/settings/99999")
+            assert response.status_code == 404
+
+
+class TestCreateSetting:
+    """Tests for POST /api/v1/settings."""
+
+    def test_create_setting_success(self, client, app, logged_in_user):
+        """Test creating a new setting."""
+        with app.app_context():
+            payload = {
+                "category": "asset_type",
+                "value": "conveyor",
+                "display_name": "Conveyor",
+                "module": "assets",
+                "sort_order": 10,
+            }
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 201
+            data = response.get_json()
+            assert data["value"] == "conveyor"
+            assert data["display_name"] == "Conveyor"
+            assert data["module"] == "assets"
+
+    def test_create_setting_missing_fields(self, client, app, logged_in_user):
+        """Test creating a setting with missing required fields."""
+        with app.app_context():
+            payload = {"category": "asset_type", "value": "test"}
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 400
+
+    def test_create_setting_duplicate(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """Test creating a duplicate category+value pair."""
+        with app.app_context():
+            payload = {
+                "category": "asset_type",
+                "value": "robot",
+                "display_name": "Duplicate Robot",
+                "module": "assets",
+            }
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 409
+
+    def test_create_setting_requires_auth(self, client, app):
+        """Test that creating a setting requires authentication."""
+        with app.app_context():
+            payload = {
+                "category": "test",
+                "value": "test",
+                "display_name": "Test",
+                "module": "test",
+            }
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 401
+
+
+class TestUpdateSetting:
+    """Tests for PUT /api/v1/settings/<id>."""
+
+    def test_update_setting(self, client, app, logged_in_user, sample_setting):
+        """Test updating a setting."""
+        with app.app_context():
+            payload = {
+                "display_name": "Updated Robot",
+                "sort_order": 99,
+                "is_active": False,
+            }
+            response = client.put(
+                f"/api/v1/settings/{sample_setting.id}",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 200
+            data = response.get_json()
+            assert data["display_name"] == "Updated Robot"
+            assert data["sort_order"] == 99
+            assert data["is_active"] is False
+
+    def test_update_nonexistent_setting(self, client, app, logged_in_user):
+        """Test updating a nonexistent setting."""
+        with app.app_context():
+            payload = {"display_name": "Ghost"}
+            response = client.put(
+                "/api/v1/settings/99999",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 404
+
+    def test_update_setting_requires_auth(self, client, app, sample_setting):
+        """Test that updating a setting requires authentication."""
+        with app.app_context():
+            payload = {"display_name": "No Auth"}
+            response = client.put(
+                f"/api/v1/settings/{sample_setting.id}",
+                data=json.dumps(payload),
+                content_type="application/json",
+            )
+            assert response.status_code == 401
+
+
+class TestDeleteSetting:
+    """Tests for DELETE /api/v1/settings/<id>."""
+
+    def test_delete_setting(self, client, app, logged_in_user, sample_setting):
+        """Test deleting a setting."""
+        with app.app_context():
+            setting_id = sample_setting.id
+            response = client.delete(f"/api/v1/settings/{setting_id}")
+            assert response.status_code == 200
+
+            deleted = db.session.get(Setting, setting_id)
+            assert deleted is None
+
+    def test_delete_nonexistent_setting(self, client, app, logged_in_user):
+        """Test deleting a nonexistent setting."""
+        with app.app_context():
+            response = client.delete("/api/v1/settings/99999")
+            assert response.status_code == 404
+
+    def test_delete_setting_requires_auth(self, client, app, sample_setting):
+        """Test that deleting a setting requires authentication."""
+        with app.app_context():
+            response = client.delete(f"/api/v1/settings/{sample_setting.id}")
+            assert response.status_code == 401
+
+
+class TestSettingsErrorPaths:
+    """Tests for the error/failure branches of the Settings API."""
+
+    def test_update_setting_invalid_json(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """An empty/invalid JSON body on PUT returns 400."""
+        with app.app_context():
+            response = client.put(f"/api/v1/settings/{sample_setting.id}", json={})
+            assert response.status_code == 400
+
+    def test_create_setting_commit_failure(self, client, app, logged_in_user):
+        """A DB commit failure on create returns 500."""
+        with app.app_context():
+            with patch(
+                "src.routes.api.safe_commit",
+                return_value=(False, ({"error": "FAIL"}, 500)),
+            ):
+                response = client.post(
+                    "/api/v1/settings",
+                    data=json.dumps(
+                        {
+                            "category": "asset_type",
+                            "value": "commitfail",
+                            "display_name": "Commit Fail",
+                            "module": "assets",
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                assert response.status_code == 500
+
+    def test_create_setting_invalid_module(self, client, app, logged_in_user):
+        """An unknown module is rejected with 400."""
+        with app.app_context():
+            response = client.post(
+                "/api/v1/settings",
+                data=json.dumps(
+                    {
+                        "category": "asset_type",
+                        "value": "v",
+                        "display_name": "D",
+                        "module": "not_a_module",
+                    }
+                ),
+                content_type="application/json",
+            )
+            assert response.status_code == 400
+
+    def test_update_setting_invalid_sort_order(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """A non-integer sort_order is rejected with 400."""
+        with app.app_context():
+            response = client.put(
+                f"/api/v1/settings/{sample_setting.id}",
+                data=json.dumps({"sort_order": "high"}),
+                content_type="application/json",
+            )
+            assert response.status_code == 400
+
+    def test_update_setting_invalid_is_active(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """A non-boolean is_active is rejected with 400."""
+        with app.app_context():
+            response = client.put(
+                f"/api/v1/settings/{sample_setting.id}",
+                data=json.dumps({"is_active": "yes"}),
+                content_type="application/json",
+            )
+            assert response.status_code == 400
+
+    def test_update_setting_commit_failure(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """A DB commit failure on update returns 500."""
+        with app.app_context():
+            with patch(
+                "src.routes.api.safe_commit",
+                return_value=(False, ({"error": "FAIL"}, 500)),
+            ):
+                response = client.put(
+                    f"/api/v1/settings/{sample_setting.id}",
+                    data=json.dumps({"display_name": "X"}),
+                    content_type="application/json",
+                )
+                assert response.status_code == 500
+
+    def test_delete_setting_commit_failure(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """A DB commit failure on delete returns 500."""
+        with app.app_context():
+            with patch(
+                "src.routes.api.safe_commit",
+                return_value=(False, ({"error": "FAIL"}, 500)),
+            ):
+                response = client.delete(f"/api/v1/settings/{sample_setting.id}")
+                assert response.status_code == 500
+
+
+class TestSettingsDrivenPages:
+    """Render coverage for routes that pass settings-backed dropdowns."""
+
+    def test_edit_asset_get_renders(self, client, app, logged_in_user, sample_asset):
+        """GET /assets/<id>/edit renders with settings dropdowns."""
+        with app.app_context():
+            response = client.get(f"/assets/{sample_asset.id}/edit")
+            assert response.status_code == 200
+
+    def test_add_spare_part_get_renders(self, client, app, logged_in_user):
+        """GET /spare_parts/add renders with manufacturer/location dropdowns."""
+        with app.app_context():
+            response = client.get("/spare_parts/add")
+            assert response.status_code == 200
+
+    def test_edit_spare_part_get_renders(
+        self, client, app, logged_in_user, sample_spare_part
+    ):
+        """GET /spare_parts/<id>/edit renders with settings dropdowns."""
+        with app.app_context():
+            response = client.get(f"/spare_parts/{sample_spare_part.id}/edit")
+            assert response.status_code == 200

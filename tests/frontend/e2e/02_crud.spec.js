@@ -296,10 +296,13 @@ test.describe("CRUD Functional Tests", () => {
     const uniqueSuffix = Date.now() + "-" + Math.floor(Math.random() * 1000);
     const desc = "Part " + uniqueSuffix;
     await page.fill('textarea[name="description"]', desc);
-    await page.fill('input[name="manufacturer"]', "Acme Corp");
+    await page.selectOption(
+      'select[name="manufacturer"]',
+      "Industrial Parts Co.",
+    );
     await page.fill('input[name="manufacturer_part_id"]', "PN-" + uniqueSuffix);
     await page.fill('input[name="stock_quantity"]', "10");
-    await page.fill('input[name="location"]', "Warehouse A");
+    await page.selectOption('select[name="location"]', "Warehouse A");
     await page.fill('input[name="min_quantity"]', "5");
 
     await page.click('button:has-text("Add Spare Part")');
@@ -386,7 +389,10 @@ test.describe("CRUD Functional Tests", () => {
     const uniqueSuffix = Date.now();
     const desc = "Delete Test Part " + uniqueSuffix;
     await page.fill('textarea[name="description"]', desc);
-    await page.fill('input[name="manufacturer"]', "Delete Test");
+    await page.selectOption(
+      'select[name="manufacturer"]',
+      "Industrial Parts Co.",
+    );
     await page.fill(
       'input[name="manufacturer_part_id"]',
       "DEL-" + uniqueSuffix,

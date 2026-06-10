@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from src.services.db_utils import Asset, MaintenanceOrder, Role, SparePart, User, db
+from src.services.settings_service import get_settings_for_category
 from src.services.simulation_service import DataSimulationService
 
 simulation_bp = Blueprint("simulation", __name__, url_prefix="/simulation")
@@ -41,6 +42,7 @@ def index():
         total_parts=total_parts,
         recent_breakdowns=recent_breakdowns,
         technicians=technicians,
+        availability_statuses=get_settings_for_category("availability_status"),
     )
 
 

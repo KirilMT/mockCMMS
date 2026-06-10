@@ -4,14 +4,27 @@
 {% block content %}
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h1>Users</h1>
-        <a href="{{ url_for('main.register') }}" class="btn btn-primary">
-            <i class="fas fa-plus"></i> Add New User
-        </a>
+        <div>
+            <button class="btn btn-outline-secondary mr-2"
+                    data-toggle="modal"
+                    data-target="#settingsModal"
+                    title="Module Settings">
+                <i class="fas fa-cog"></i>
+            </button>
+            <a href="{{ url_for('main.register') }}" class="btn btn-primary">
+                <i class="fas fa-plus"></i> Add New User
+            </a>
+        </div>
     </div>
     <div id="usersTable" class="page-full-height"></div>
     {# Pass data to JS via hidden script tag #}
     <script type="application/json" id="users-data">{{ users | tojson }}</script>
+    {% set settings_module = "users" %}
+
+    {% include "components/settings_modal.html" %}
+
 {% endblock %}
 {% block extra_js %}
+    <script src="{{ url_for('static', filename='js/pages/settings.js') }}"></script>
     <script src="{{ url_for('static', filename='js/pages/users.js') }}"></script>
 {% endblock %}

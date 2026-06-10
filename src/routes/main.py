@@ -18,9 +18,38 @@ from src.services.db_utils import (
     User,
     db,
 )
+from src.services.settings_service import get_settings_for_category
 from src.services.shift_utils import get_shift_teams
 
 main_bp = Blueprint("main", __name__)
+
+
+def _asset_settings_context():
+    """Return settings-backed dropdown options for asset templates."""
+    return {
+        "asset_types": get_settings_for_category("asset_type"),
+        "cost_centers": get_settings_for_category("cost_center"),
+        "asset_statuses": get_settings_for_category("asset_status"),
+    }
+
+
+def _mo_settings_context():
+    """Return settings-backed dropdown options for maintenance-order templates."""
+    return {
+        "order_types": get_settings_for_category("order_type"),
+        "mo_categories": get_settings_for_category("mo_category"),
+        "mo_statuses": get_settings_for_category("mo_status"),
+        "priorities": get_settings_for_category("priority"),
+        "frequencies": get_settings_for_category("frequency"),
+    }
+
+
+def _spare_part_settings_context():
+    """Return settings-backed dropdown options for spare-part templates."""
+    return {
+        "manufacturers": get_settings_for_category("manufacturer"),
+        "part_locations": get_settings_for_category("part_location"),
+    }
 
 
 # --- Authentication Helper ---
@@ -291,7 +320,12 @@ def add_asset():
         if not asset_code or not name:
             flash("Asset code and name are required.", "error")
             return (
-                render_template("asset_detail.html", asset=None, active_mos=[]),
+                render_template(
+                    "asset_detail.html",
+                    asset=None,
+                    active_mos=[],
+                    **_asset_settings_context(),
+                ),
                 400,
             )
 
@@ -307,7 +341,12 @@ def add_asset():
         db.session.commit()
         flash("Asset added successfully!", "success")
         return redirect(url_for("main.assets"))
-    return render_template("asset_detail.html", asset=None, active_mos=[])
+    return render_template(
+        "asset_detail.html",
+        asset=None,
+        active_mos=[],
+        **_asset_settings_context(),
+    )
 
 
 @main_bp.route("/assets/<int:asset_id>")
@@ -315,7 +354,12 @@ def add_asset():
 def asset_detail(asset_id):
     asset = db.get_or_404(Asset, asset_id)
     active_mos = [mo.to_dict() for mo in asset.maintenance_orders]
-    return render_template("asset_detail.html", asset=asset, active_mos=active_mos)
+    return render_template(
+        "asset_detail.html",
+        asset=asset,
+        active_mos=active_mos,
+        **_asset_settings_context(),
+    )
 
 
 @main_bp.route("/assets/<int:asset_id>/edit", methods=["GET", "POST"])
@@ -333,7 +377,12 @@ def edit_asset(asset_id):
         flash("Asset updated successfully!", "success")
         return redirect(url_for("main.assets"))
     active_mos = [mo.to_dict() for mo in asset.maintenance_orders]
-    return render_template("asset_detail.html", asset=asset, active_mos=active_mos)
+    return render_template(
+        "asset_detail.html",
+        asset=asset,
+        active_mos=active_mos,
+        **_asset_settings_context(),
+    )
 
 
 @main_bp.route("/assets/<int:asset_id>/delete", methods=["POST"])
@@ -374,7 +423,6 @@ def add_mo():
             if return_to == "asset" and new_mo.asset_id:
                 return redirect(url_for("main.asset_detail", asset_id=new_mo.asset_id))
             return redirect(url_for("main.maintenance_orders"))
-        # If processing fails, fall through to render the form again
 
     return render_template(
         "maintenance_order_detail.html",
@@ -385,6 +433,7 @@ def add_mo():
         return_to=return_to,
         asset_id=asset_id,
         preselected_asset=preselected_asset,
+        **_mo_settings_context(),
     )
 
 
@@ -406,6 +455,7 @@ def mo_detail(mo_id):
         selected_assignees=selected_assignees,
         asset_id=asset_id,
         return_to="asset" if asset_id else None,
+        **_mo_settings_context(),
     )
 
 
@@ -425,7 +475,6 @@ def edit_mo(mo_id):
             if return_to == "asset" and asset_id:
                 return redirect(url_for("main.asset_detail", asset_id=asset_id))
             return redirect(url_for("main.maintenance_orders"))
-        # If processing fails, fall through to render the form again
 
     selected_assignees = _get_selected_assignees_for_form(mo)
     return render_template(
@@ -437,6 +486,7 @@ def edit_mo(mo_id):
         selected_assignees=selected_assignees,
         return_to=return_to,
         asset_id=asset_id,
+        **_mo_settings_context(),
     )
 
 
@@ -484,14 +534,22 @@ def add_spare_part():
         db.session.commit()
         flash("Spare Part added successfully!", "success")
         return redirect(url_for("main.spare_parts"))
-    return render_template("spare_part_detail.html", part=None)
+    return render_template(
+        "spare_part_detail.html",
+        part=None,
+        **_spare_part_settings_context(),
+    )
 
 
 @main_bp.route("/spare_parts/<int:part_id>")
 @login_required
 def spare_part_detail(part_id):
     part = db.get_or_404(SparePart, part_id)
-    return render_template("spare_part_detail.html", part=part)
+    return render_template(
+        "spare_part_detail.html",
+        part=part,
+        **_spare_part_settings_context(),
+    )
 
 
 @main_bp.route("/spare_parts/<int:part_id>/edit", methods=["GET", "POST"])
@@ -508,7 +566,11 @@ def edit_spare_part(part_id):
         db.session.commit()
         flash("Spare Part updated successfully!", "success")
         return redirect(url_for("main.spare_parts"))
-    return render_template("spare_part_detail.html", part=part)
+    return render_template(
+        "spare_part_detail.html",
+        part=part,
+        **_spare_part_settings_context(),
+    )
 
 
 @main_bp.route("/spare_parts/<int:part_id>/delete", methods=["POST"])

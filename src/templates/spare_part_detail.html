@@ -27,11 +27,18 @@
                     </div>
                     <div class="form-group">
                         <label for="manufacturer">Manufacturer</label>
-                        <input type="text"
-                               class="form-control"
-                               id="manufacturer"
-                               name="manufacturer"
-                               value="{{ part.manufacturer if part else '' }}" />
+                        <select class="form-control" id="manufacturer" name="manufacturer">
+                            <option value="">Select Manufacturer (Optional)</option>
+                            {% for setting in manufacturers %}
+                                <option value="{{ setting.value }}"
+                                        {% if part and part.manufacturer == setting.value %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if part and part.manufacturer and part.manufacturer not in manufacturers | map(attribute='value') | list %}
+                                <option value="{{ part.manufacturer }}" selected>{{ part.manufacturer }}</option>
+                            {% endif %}
+                        </select>
                     </div>
                     <div class="form-group">
                         <label for="manufacturer_part_id">Manufacturer Part ID</label>
@@ -54,11 +61,18 @@
                     </div>
                     <div class="form-group">
                         <label for="location">Location</label>
-                        <input type="text"
-                               class="form-control"
-                               id="location"
-                               name="location"
-                               value="{{ part.location if part else '' }}" />
+                        <select class="form-control" id="location" name="location">
+                            <option value="">Select Location (Optional)</option>
+                            {% for setting in part_locations %}
+                                <option value="{{ setting.value }}"
+                                        {% if part and part.location == setting.value %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if part and part.location and part.location not in part_locations | map(attribute='value') | list %}
+                                <option value="{{ part.location }}" selected>{{ part.location }}</option>
+                            {% endif %}
+                        </select>
                     </div>
                     <div class="form-group">
                         <label for="min_quantity">Minimum Quantity</label>

@@ -64,87 +64,60 @@
                         <label for="order_type" class="required-field">Order Type</label>
                         <select class="form-control" id="order_type" name="order_type" required>
                             <option value="">Select Type</option>
-                            <option value="PM"
-                                    {% if mo and mo.order_type|upper == 'PM' %}selected{% endif %}>
-                                PM (Preventive
-                                Maintenance)
-                            </option>
-                            <option value="Reactive"
-                                    {% if mo and mo.order_type|lower == 'reactive' %}selected{% endif %}>
-                                Reactive
-                            </option>
-                            <option value="Corrective"
-                                    {% if mo and mo.order_type|lower == 'corrective' %}selected{% endif %}>
-                                Corrective
-                            </option>
+                            {% for setting in order_types %}
+                                <option value="{{ setting.value }}"
+                                        {% if mo and mo.order_type and mo.order_type|lower == setting.value|lower %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if mo and mo.order_type and mo.order_type not in order_types | map(attribute='value') | list %}
+                                <option value="{{ mo.order_type }}" selected>{{ mo.order_type }}</option>
+                            {% endif %}
                         </select>
                     </div>
                     <div class="form-group">
                         <label for="category">Category</label>
                         <select class="form-control" id="category" name="category">
                             <option value="">Select Category (Optional)</option>
-                            <option value="Engineering"
-                                    {% if mo and mo.category == 'Engineering' %}selected{% endif %}>
-                                Engineering
-                            </option>
-                            <option value="General"
-                                    {% if mo and mo.category == 'General' %}selected{% endif %}>
-                                General
-                            </option>
-                            <option value="Safety"
-                                    {% if mo and mo.category == 'Safety' %}selected{% endif %}>
-                                Safety
-                            </option>
-                            <option value="Quality"
-                                    {% if mo and mo.category == 'Quality' %}selected{% endif %}>
-                                Quality
-                            </option>
+                            {% for setting in mo_categories %}
+                                <option value="{{ setting.value }}"
+                                        {% if mo and mo.category == setting.value %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if mo and mo.category and mo.category not in mo_categories | map(attribute='value') | list %}
+                                <option value="{{ mo.category }}" selected>{{ mo.category }}</option>
+                            {% endif %}
                         </select>
                     </div>
                     {% if mo %}
                         <div class="form-group">
                             <label for="status">Status</label>
                             <select class="form-control" id="status" name="status" required>
-                                <option value="Open" {% if mo and mo.status=='Open' %}selected{% endif %}>Open</option>
-                                {% if mo and mo.status=='In Progress' %}
-                                    <option value="In Progress" selected>In Progress</option>
-                                {% else %}
-                                    <option value="In Progress">In Progress</option>
+                                {% for setting in mo_statuses %}
+                                    <option value="{{ setting.value }}"
+                                            {% if mo and mo.status == setting.value %}selected{% endif %}>
+                                        {{ setting.display_name }}
+                                    </option>
+                                {% endfor %}
+                                {% if mo and mo.status and mo.status not in mo_statuses | map(attribute='value') | list %}
+                                    <option value="{{ mo.status }}" selected>{{ mo.status }}</option>
                                 {% endif %}
-                                <option value="Scheduled"
-                                        {% if mo and mo.status=='Scheduled' %}selected{% endif %}>
-                                    Scheduled
-                                </option>
-                                <option value="Completed"
-                                        {% if mo and mo.status=='Completed' %}selected{% endif %}>
-                                    Completed
-                                </option>
-                                <option value="Cancelled"
-                                        {% if mo and mo.status=='Cancelled' %}selected{% endif %}>
-                                    Cancelled
-                                </option>
                             </select>
                         </div>
                     {% endif %}
                     <div class="form-group">
                         <label for="priority" class="required-field">Priority</label>
                         <select class="form-control" id="priority" name="priority" required>
-                            <option value="Undefined"
-                                    {% if mo and mo.priority=='Undefined' %}selected{% endif %}>
-                                Undefined
-                            </option>
-                            <option value="Low" {% if mo and mo.priority=='Low' %}selected{% endif %}>Low</option>
-                            <option value="Medium"
-                                    {% if mo and mo.priority=='Medium' %}selected{% endif %}>
-                                Medium
-                            </option>
-                            <option value="High" {% if mo and mo.priority=='High' %}selected{% endif %}>
-                                High
-                            </option>
-                            <option value="Critical"
-                                    {% if mo and mo.priority=='Critical' %}selected{% endif %}>
-                                Critical
-                            </option>
+                            {% for setting in priorities %}
+                                <option value="{{ setting.value }}"
+                                        {% if mo and mo.priority == setting.value %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if mo and mo.priority and mo.priority not in priorities | map(attribute='value') | list %}
+                                <option value="{{ mo.priority }}" selected>{{ mo.priority }}</option>
+                            {% endif %}
                         </select>
                     </div>
                     <div class="form-group">
@@ -209,18 +182,15 @@
                         <label for="frequency" class="required-field">Frequency</label>
                         <select class="form-control" id="frequency" name="frequency">
                             <option value="">Select Frequency</option>
-                            <option value="daily" {% if mo and mo.frequency and mo.frequency.lower()=='daily' %}selected{%
-                                endif %}>Daily</option>
-                            <option value="weekly" {% if mo and mo.frequency and mo.frequency.lower()=='weekly' %}selected{%
-                                endif %}>Weekly</option>
-                            <option value="monthly" {% if mo and mo.frequency and mo.frequency.lower()=='monthly'
-                                %}selected{% endif %}>Monthly</option>
-                            <option value="quarterly" {% if mo and mo.frequency and mo.frequency.lower()=='quarterly'
-                                %}selected{% endif %}>Quarterly</option>
-                            <option value="yearly" {% if mo and mo.frequency and mo.frequency.lower()=='yearly' %}selected{%
-                                endif %}>Yearly</option>
-                            <option value="one-time" {% if mo and mo.frequency and mo.frequency.lower()=='one-time'
-                                %}selected{% endif %}>One-time</option>
+                            {% for setting in frequencies %}
+                                <option value="{{ setting.value }}"
+                                        {% if mo and mo.frequency and mo.frequency|lower == setting.value|lower %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if mo and mo.frequency and mo.frequency not in frequencies | map(attribute='value') | list %}
+                                <option value="{{ mo.frequency }}" selected>{{ mo.frequency }}</option>
+                            {% endif %}
                         </select>
                     </div>
                     <div class="form-group pm-fields" style="display: none;">

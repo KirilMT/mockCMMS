@@ -9,6 +9,7 @@ from src.services.db_utils import (
     Asset,
     MaintenanceOrder,
     Role,
+    Setting,
     Skill,
     SparePart,
     TableConfiguration,
@@ -620,6 +621,125 @@ def remove_default_table_config(page_name, config_id):
     if not success:
         return error
     return jsonify({"success": True})
+
+
+# --- Settings Endpoints ---
+_ALLOWED_SETTING_MODULES = {
+    "assets",
+    "maintenance_orders",
+    "spare_parts",
+    "simulation",
+    "users",
+}
+
+
+@api_bp.route("/v1/settings", methods=["GET"])
+def get_settings():
+    """List settings with optional module/category filters."""
+    query = Setting.query
+
+    module = request.args.get("module")
+    if module:
+        query = query.filter_by(module=module)
+
+    category = request.args.get("category")
+    if category:
+        query = query.filter_by(category=category)
+
+    active_only = request.args.get("active_only", "false").lower() in ("true", "1")
+    if active_only:
+        query = query.filter_by(is_active=True)
+
+    settings = query.order_by(Setting.category, Setting.sort_order).all()
+    return jsonify([s.to_dict() for s in settings])
+
+
+@api_bp.route("/v1/settings/<int:setting_id>", methods=["GET"])
+def get_setting(setting_id):
+    """Get a single setting by ID."""
+    setting, error = get_entity_or_404(Setting, setting_id, "Setting")
+    if error:
+        return error
+    return jsonify(setting.to_dict())
+
+
+@api_bp.route("/v1/settings", methods=["POST"])
+@login_required
+def create_setting():
+    """Create a new setting."""
+    data, error = validate_json_data(["category", "value", "display_name", "module"])
+    if error:
+        return error
+
+    if data["module"] not in _ALLOWED_SETTING_MODULES:
+        return jsonify({"error": "Invalid module"}), 400
+
+    existing = Setting.query.filter_by(
+        category=data["category"], value=data["value"]
+    ).first()
+    if existing:
+        return (
+            jsonify({"error": "Setting with this category/value already exists"}),
+            409,
+        )
+
+    new_setting = Setting(
+        category=data["category"],
+        value=data["value"],
+        display_name=data["display_name"],
+        module=data["module"],
+        sort_order=data.get("sort_order", 0),
+        is_active=data.get("is_active", True),
+    )
+    db.session.add(new_setting)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(new_setting.to_dict()), 201
+
+
+@api_bp.route("/v1/settings/<int:setting_id>", methods=["PUT"])
+@login_required
+def update_setting(setting_id):
+    """Update an existing setting."""
+    setting, error = get_entity_or_404(Setting, setting_id, "Setting")
+    if error:
+        return error
+
+    data, error = validate_json_data()
+    if error:
+        return error
+
+    if "sort_order" in data and (
+        isinstance(data["sort_order"], bool) or not isinstance(data["sort_order"], int)
+    ):
+        return jsonify({"error": "sort_order must be an integer"}), 400
+    if "is_active" in data and not isinstance(data["is_active"], bool):
+        return jsonify({"error": "is_active must be a boolean"}), 400
+
+    setting.display_name = data.get("display_name", setting.display_name)
+    setting.sort_order = data.get("sort_order", setting.sort_order)
+    setting.is_active = data.get("is_active", setting.is_active)
+
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(setting.to_dict())
+
+
+@api_bp.route("/v1/settings/<int:setting_id>", methods=["DELETE"])
+@login_required
+def delete_setting(setting_id):
+    """Delete a setting (hard delete)."""
+    setting, error = get_entity_or_404(Setting, setting_id, "Setting")
+    if error:
+        return error
+
+    db.session.delete(setting)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify({"message": "Setting deleted"}), 200
 
 
 # --- Enhanced Data Endpoints ---

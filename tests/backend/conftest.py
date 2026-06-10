@@ -20,6 +20,7 @@ from src.services.db_utils import (  # noqa: E402
     Asset,
     MaintenanceOrder,
     Role,
+    Setting,
     Skill,
     SparePart,
     Team,
@@ -314,6 +315,94 @@ def sample_asset(app):
 
         db.session.refresh(asset)
         return asset
+
+
+@pytest.fixture(scope="function")
+def sample_setting(app):
+    """Create a sample setting for testing.
+
+    Args:
+        app: Flask application fixture
+
+    Returns:
+        Setting: A test setting record
+    """
+    with app.app_context():
+        setting = Setting(
+            category="asset_type",
+            value="robot",
+            display_name="Robot",
+            sort_order=0,
+            is_active=True,
+            module="assets",
+        )
+        db.session.add(setting)
+        db.session.commit()
+
+        db.session.refresh(setting)
+        return setting
+
+
+@pytest.fixture(scope="function")
+def sample_settings(app):
+    """Create multiple settings across modules for testing.
+
+    Args:
+        app: Flask application fixture
+
+    Returns:
+        list: List of Setting objects
+    """
+    with app.app_context():
+        settings = [
+            Setting(
+                category="asset_type",
+                value="robot",
+                display_name="Robot",
+                sort_order=0,
+                is_active=True,
+                module="assets",
+            ),
+            Setting(
+                category="asset_type",
+                value="line",
+                display_name="Line",
+                sort_order=1,
+                is_active=True,
+                module="assets",
+            ),
+            Setting(
+                category="cost_center",
+                value="paint",
+                display_name="Paint",
+                sort_order=0,
+                is_active=True,
+                module="assets",
+            ),
+            Setting(
+                category="priority",
+                value="High",
+                display_name="High",
+                sort_order=0,
+                is_active=True,
+                module="maintenance_orders",
+            ),
+            Setting(
+                category="priority",
+                value="Low",
+                display_name="Low",
+                sort_order=1,
+                is_active=False,
+                module="maintenance_orders",
+            ),
+        ]
+        for s in settings:
+            db.session.add(s)
+        db.session.commit()
+
+        for s in settings:
+            db.session.refresh(s)
+        return settings
 
 
 @pytest.fixture(scope="function")
