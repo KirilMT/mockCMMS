@@ -1,9 +1,9 @@
 # mockCMMS (Mock Computerized Maintenance Management System)
 
-[![CI Pipeline](https://github.com/KirilMT/mockCMMS/actions/workflows/ci.yml/badge.svg)](https://github.com/KirilMT/mockCMMS/actions/workflows/ci.yml)
+[![CI Pipeline](https://github.tesla.com/mntc-biw/mockCMMS/actions/workflows/ci.yml/badge.svg)](https://github.tesla.com/mntc-biw/mockCMMS/actions/workflows/ci.yml)
+[![coverage](.github/badges/coverage.svg)](https://github.tesla.com/mntc-biw/mockCMMS/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/KirilMT/mockCMMS/graph/badge.svg?token=PSNIDHV66T)](https://codecov.io/gh/KirilMT/mockCMMS)
 [![Linting: Ruff](https://img.shields.io/badge/linting-ruff-purple.svg)](https://github.com/astral-sh/ruff)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Security: Bandit](https://img.shields.io/badge/security-bandit-yellow.svg)](https://github.com/PyCQA/bandit)
@@ -298,4 +298,4 @@ Contributions are welcome! See [Contributing documentation](.github/CONTRIBUTING
 - Creating new modular apps
 - Debugging tips and coverage requirements
 
-_Updated June 9, 2026_
+_Updated June 10, 2026_

@@ -26,6 +26,9 @@ pytest-mock==3.15.1
 pytest-env==1.6.0
 pytest-testmon==2.2.0   # Smart test selection: only re-runs tests affected by code changes
 diff-cover==10.3.0
+# Self-hosted README coverage badge (validate_code.py --update-coverage-badge, CI).
+# Offline --local mode: no shields.io or Codecov dependency.
+genbadge[coverage]==1.1.3
 iniconfig==2.3.0
 pandas-stubs==2.2.3.250527
 pluggy==1.6.0

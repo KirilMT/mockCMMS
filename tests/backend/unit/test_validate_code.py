@@ -3,10 +3,21 @@
 import importlib.util
 import os
 import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+
+_MINIMAL_COVERAGE_XML = """\
+<?xml version="1.0" ?>
+<coverage version="7.6.1" timestamp="1" lines-valid="100" lines-covered="87"
+ line-rate="0.87" branches-covered="0" branches-valid="0" branch-rate="0"
+ complexity="0">
+  <sources><source>src</source></sources>
+  <packages/>
+</coverage>
+"""
 
 
 def _load_validate_code_module():
@@ -1041,3 +1052,141 @@ class TestDetectChangedScopes:
         assert scopes["full_suite"] is False
         assert scopes["backend"] == []
         assert len(scopes["frontend"]) > 0
+
+
+class TestUpdateCoverageBadge:
+    """Tests for self-hosted README coverage badge generation."""
+
+    def test_resolve_genbadge_from_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """resolve_genbadge should prefer shutil.which."""
+        monkeypatch.setattr(
+            validate_code.shutil, "which", lambda _name: "/bin/genbadge"
+        )
+        assert validate_code.resolve_genbadge() == "/bin/genbadge"
+
+    def test_resolve_genbadge_from_venv_scripts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """resolve_genbadge should fall back to the active Python scripts dir."""
+        scripts_dir = tmp_path / "Scripts"
+        scripts_dir.mkdir()
+        genbadge_exe = scripts_dir / "genbadge.exe"
+        genbadge_exe.write_text("", encoding="utf-8")
+        monkeypatch.setattr(validate_code.shutil, "which", lambda _name: None)
+        monkeypatch.setattr(
+            validate_code.sys, "executable", str(scripts_dir / "python.exe")
+        )
+        assert validate_code.resolve_genbadge() == str(genbadge_exe)
+
+    def test_resolve_genbadge_missing_raises(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """resolve_genbadge should raise when genbadge is not installed."""
+        monkeypatch.setattr(validate_code.shutil, "which", lambda _name: None)
+        monkeypatch.setattr(
+            validate_code.sys,
+            "executable",
+            "/nonexistent/python",
+        )
+        with pytest.raises(RuntimeError, match="genbadge not found"):
+            validate_code.resolve_genbadge()
+
+    def test_update_coverage_badge_writes_svg(self, tmp_path: Path) -> None:
+        """Genbadge should produce a non-empty SVG from coverage.xml."""
+        pytest.importorskip(
+            "genbadge",
+            reason="genbadge[coverage] must be installed (requirements-dev.txt)",
+        )
+        coverage_xml = tmp_path / "coverage.xml"
+        coverage_xml.write_text(_MINIMAL_COVERAGE_XML, encoding="utf-8")
+        output_svg = tmp_path / "coverage.svg"
+
+        validate_code.update_coverage_badge(coverage_xml, output_svg)
+
+        content = output_svg.read_text(encoding="utf-8")
+        assert output_svg.is_file()
+        assert "<svg" in content
+        assert "87" in content
+
+    def test_update_coverage_badge_missing_input_raises(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        """Missing coverage.xml should raise FileNotFoundError."""
+        with pytest.raises(FileNotFoundError, match="Coverage report not found"):
+            validate_code.update_coverage_badge(
+                tmp_path / "missing.xml",
+                tmp_path / "out.svg",
+            )
+
+    def test_main_update_coverage_badge_success(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """--update-coverage-badge returns 0 when generation succeeds."""
+        monkeypatch.setattr(
+            validate_code,
+            "update_coverage_badge",
+            lambda *_args, **_kwargs: None,
+        )
+        monkeypatch.setattr(
+            validate_code.sys,
+            "argv",
+            ["validate_code.py", "--update-coverage-badge"],
+        )
+        assert validate_code.main() == 0
+
+    def test_main_update_coverage_badge_missing_input(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """--update-coverage-badge returns 1 when coverage.xml is absent."""
+
+        def _raise(*_args, **_kwargs) -> None:
+            raise FileNotFoundError("Coverage report not found: coverage.xml")
+
+        monkeypatch.setattr(validate_code, "update_coverage_badge", _raise)
+        monkeypatch.setattr(
+            validate_code.sys,
+            "argv",
+            ["validate_code.py", "--update-coverage-badge"],
+        )
+        assert validate_code.main() == 1
+
+    def test_main_update_coverage_badge_genbadge_failure(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """--update-coverage-badge returns 1 when genbadge fails."""
+
+        def _fail(*_args, **_kwargs) -> None:
+            raise subprocess.CalledProcessError(1, "genbadge")
+
+        monkeypatch.setattr(validate_code, "update_coverage_badge", _fail)
+        monkeypatch.setattr(
+            validate_code.sys,
+            "argv",
+            ["validate_code.py", "--update-coverage-badge"],
+        )
+        assert validate_code.main() == 1
+
+    def test_main_update_coverage_badge_runtime_error(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """--update-coverage-badge returns 1 when genbadge is not installed."""
+
+        def _fail(*_args, **_kwargs) -> None:
+            raise RuntimeError("genbadge not found on PATH")
+
+        monkeypatch.setattr(validate_code, "update_coverage_badge", _fail)
+        monkeypatch.setattr(
+            validate_code.sys,
+            "argv",
+            ["validate_code.py", "--update-coverage-badge"],
+        )
+        assert validate_code.main() == 1

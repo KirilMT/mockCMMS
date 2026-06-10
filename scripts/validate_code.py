@@ -9,6 +9,8 @@ Usage:
     python scripts/validate_code.py --backend    # Only backend checks
     python scripts/validate_code.py --frontend   # Only frontend checks
     python scripts/validate_code.py --quick      # Smart mode: targeted tests only
+    python scripts/validate_code.py --update-coverage-badge
+                                               # Write README badge from coverage.xml
 
 Smart --quick mode (three-tier priority):
     Tier 1 — testmon:   .testmondata exists → reruns ONLY tests whose covered
@@ -1436,6 +1438,54 @@ def validate_configuration() -> bool:
     return all_passed
 
 
+COVERAGE_BADGE_INPUT = Path("coverage.xml")
+COVERAGE_BADGE_OUTPUT = Path(".github/badges/coverage.svg")
+
+
+def resolve_genbadge() -> str:
+    """Return the genbadge CLI path (venv Scripts/ or PATH)."""
+    found = shutil.which("genbadge")
+    if found:
+        return found
+
+    scripts_dir = Path(sys.executable).resolve().parent
+    for name in ("genbadge.exe", "genbadge"):
+        candidate = scripts_dir / name
+        if candidate.is_file():
+            return str(candidate)
+
+    msg = "genbadge not found on PATH; pip install genbadge[coverage]"
+    raise RuntimeError(msg)
+
+
+def update_coverage_badge(
+    input_path: Path = COVERAGE_BADGE_INPUT,
+    output_path: Path = COVERAGE_BADGE_OUTPUT,
+) -> None:
+    """Write a self-hosted coverage badge SVG from coverage.xml.
+
+    Uses genbadge in offline (``--local``) mode so the badge does not depend on
+    external Codecov or shields.io endpoints — required for internal GHES.
+    """
+    if not input_path.is_file():
+        msg = f"Coverage report not found: {input_path}"
+        raise FileNotFoundError(msg)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        resolve_genbadge(),
+        "coverage",
+        "-i",
+        str(input_path),
+        "-o",
+        str(output_path),
+        "--local",
+        "-n",
+        "coverage",
+    ]
+    subprocess.run(cmd, check=True)
+
+
 def _run_cleanup() -> None:
     """Remove generated test artifacts and coverage reporting after validation."""
     print_header("CLEANUP")
@@ -1483,6 +1533,11 @@ Examples:
         action="store_true",
         help="Quick mode: Skip slow tests (E2E, visual regression)",
     )
+    parser.add_argument(
+        "--update-coverage-badge",
+        action="store_true",
+        help="Generate .github/badges/coverage.svg from coverage.xml (CI publish)",
+    )
     parser.add_argument("files", nargs="*", help="Specific files to validate")
 
     # Use parse_known_args to be robust when external tooling (e.g. pre-commit)
@@ -1497,6 +1552,18 @@ Examples:
         # as additional file paths (the script already filters them later).
         # This makes the CLI tolerant to being invoked as: <entry> [files...]
         args.files = list(args.files or []) + list(unknown)
+
+    if args.update_coverage_badge:
+        try:
+            update_coverage_badge()
+        except FileNotFoundError as exc:
+            print_error(str(exc))
+            return 1
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            print_error(f"Coverage badge generation failed: {exc}")
+            return 1
+        print_success(f"Coverage badge updated: {COVERAGE_BADGE_OUTPUT}")
+        return 0
 
     if args.files:
         args.files = _expand_input_paths(args.files)

@@ -155,6 +155,74 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      - name: Upload coverage.xml for badge publish
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v3
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 1
+
+  # Regenerate the README coverage badge after a successful push to main.
+  # Runs in the SAME workflow run as python-tests, so the coverage-xml artifact
+  # is downloaded same-run (the v3 backend's native mode — no cross-run run-id,
+  # which v3 does not support). The bot commit carries `[skip ci]`, so GitHub's
+  # native skip prevents this badge commit from re-triggering CI (no new run is
+  # created). continue-on-error keeps a transient badge failure from marking
+  # the main CI run red — this job must never gate the build.
+  publish-coverage-badge:
+    name: Publish Coverage Badge
+    runs-on: self-hosted
+    needs: [python-tests]
+    continue-on-error: true
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.python-tests.result == 'success'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Install the exact genbadge pin from requirements-dev.txt so the CI and
+      # dev environments cannot silently diverge (single source of truth).
+      - name: Install genbadge
+        run: |
+          pin="$(grep 'genbadge\[coverage\]' requirements-dev.txt)"
+          python -m pip install "${pin}"
+
+      - name: Download coverage.xml (same run)
+        uses: actions/download-artifact@v3
+        with:
+          name: coverage-xml
+          path: .
+
+      - name: Generate coverage badge
+        run: python scripts/validate_code.py --update-coverage-badge
+
+      - name: Commit coverage badge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/badges/coverage.svg
+          if git diff --cached --quiet; then
+            echo "Coverage badge unchanged."
+          else
+            git commit -m "chore(ci): update coverage badge [skip ci]"
+            git pull --rebase origin main || { git rebase --abort; exit 1; }
+            git push origin HEAD:main
+          fi
+
   jest-tests:
     name: Jest Unit Tests
     runs-on: self-hosted
