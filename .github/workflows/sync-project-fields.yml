@@ -52,6 +52,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # Self-hosted runners do not ship Node ambiently (unlike GitHub-hosted
+      # runners). Both generate-app-token.mjs and sync-project-fields.mjs need
+      # it. Pin Node 22 LTS (Node 20 reached EOL 2026-04-30); other workflows
+      # still on 20 until a coordinated repo-wide upgrade.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Resolve issue number
         id: issue
         uses: actions/github-script@v7
