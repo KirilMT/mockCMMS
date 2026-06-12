@@ -6,8 +6,11 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import inspect, text
+
 from .db_utils import (
     Asset,
+    FieldDefinition,
     MaintenanceOrder,
     Role,
     Setting,
@@ -387,19 +390,6 @@ _DEFAULT_SETTINGS = [
             ("one-time", "One-time"),
         ],
     },
-    # Simulation module
-    {
-        "category": "availability_status",
-        "module": "simulation",
-        "values": [
-            ("Available", "Available"),
-            ("Busy", "Busy"),
-            ("Sick", "Sick"),
-            ("Vacation", "Vacation"),
-            ("Training", "Training"),
-            ("On Call", "On Call"),
-        ],
-    },
     # Spare Parts module
     {
         "category": "manufacturer",
@@ -424,8 +414,10 @@ _DEFAULT_SETTINGS = [
             ("Bin 202", "Bin 202"),
         ],
     },
-    # Users module (availability_status is owned by the simulation module;
-    # category+value is globally unique — do not duplicate rows per module)
+    # Users module. ``availability_status`` is a User attribute (the Technician
+    # Availability simulation and the Users page read the same list), so it is
+    # owned here rather than under Simulation. Category+value is globally unique,
+    # so it must not be duplicated per module.
     {
         "category": "user_role",
         "module": "users",
@@ -439,25 +431,424 @@ _DEFAULT_SETTINGS = [
             ("Operator", "Operator"),
         ],
     },
+    {
+        "category": "availability_status",
+        "module": "users",
+        "values": [
+            ("Available", "Available"),
+            ("Busy", "Busy"),
+            ("Sick", "Sick"),
+            ("Vacation", "Vacation"),
+            ("Training", "Training"),
+            ("On Call", "On Call"),
+        ],
+    },
+    # Planning module. ``planning_status`` is a managed lifecycle enum: the
+    # backend branches on the machine ``value`` (Draft/Planned/Published/Locked),
+    # so those options are protected (cannot be deleted/deactivated and the value
+    # is immutable) while their display labels remain editable. The stored value
+    # equals the label used historically, so existing schedules keep rendering.
+    {
+        "category": "planning_status",
+        "module": "planning",
+        "protected": True,
+        "values": [
+            ("Draft", "Draft"),
+            ("Planned", "Planned"),
+            ("Published", "Published"),
+            ("Locked", "Locked"),
+        ],
+    },
+    # Reporting module. ``report_type`` drives heavy backend branching and the
+    # form's conditional sections, so its options are protected. The display
+    # labels match the text shown on the Generate Report form so relabelling is
+    # possible without breaking those code paths or visual baselines.
+    {
+        "category": "report_type",
+        "module": "reporting",
+        "protected": True,
+        "values": [
+            ("shift_report", "Shift Production Report"),
+            ("weekend_report", "Weekend Task Report"),
+        ],
+    },
+    # Shift options for the shift report. The backend derives shift time windows
+    # from the machine value (Early/Night), so they are protected. Display labels
+    # carry the human-readable time ranges shown on the form.
+    {
+        "category": "shift_name",
+        "module": "reporting",
+        "protected": True,
+        "values": [
+            ("Early", "Early (06:00 - 18:00)"),
+            ("Night", "Night (18:00 - 06:00)"),
+        ],
+    },
+    # Shift options for the weekend report (a distinct field/category from the
+    # shift report's). Same protected machine values, ordered as on the form.
+    {
+        "category": "weekend_shift",
+        "module": "reporting",
+        "protected": True,
+        "values": [
+            ("Night", "Night (18:00 - 06:00)"),
+            ("Early", "Early (06:00 - 18:00)"),
+        ],
+    },
+]
+
+# Each field tuple:
+# (field_key, label, field_type, setting_category, sort_order, is_required)
+# Conditional fields append two more elements:
+# (..., depends_on, depends_on_value) — the field is only shown when the sibling
+# field ``depends_on`` equals ``depends_on_value`` (mirrors the form behaviour).
+_DEFAULT_FIELD_DEFINITIONS = [
+    {
+        "module": "assets",
+        "fields": [
+            ("asset_code", "Asset Code", "text", None, 0, True),
+            ("name", "Name", "text", None, 1, True),
+            ("asset_type", "Asset Type", "select", "asset_type", 2, True),
+            ("cost_center", "Cost Center", "select", "cost_center", 3, True),
+            ("description", "Description", "textarea", None, 4, False),
+            ("status", "Status", "select", "asset_status", 5, True),
+        ],
+    },
+    {
+        # Maintenance order form fields. ``asset_id`` and ``assignees`` are
+        # linked (reference) fields pointing at the Asset and User tables; the
+        # breakdown (``downtime_duration``..) and PM (``schedule_name``..) fields
+        # are shown conditionally by the form based on ``order_type``.
+        "module": "maintenance_orders",
+        "fields": [
+            ("asset_id", "Asset", "reference", "assets", 0, True),
+            ("title", "Title", "text", None, 1, True),
+            ("description", "Description", "textarea", None, 2, True),
+            ("order_type", "Order Type", "select", "order_type", 3, True),
+            ("category", "Category", "select", "mo_category", 4, False),
+            ("priority", "Priority", "select", "priority", 5, True),
+            ("due_date", "Due Date", "date", None, 6, False),
+            ("justification", "Justification", "textarea", None, 7, False),
+            ("status", "Status", "select", "mo_status", 8, False),
+            ("assignees", "Assignees", "reference", "users", 9, False),
+            ("labour_count", "Labour Count", "number", None, 10, False),
+            (
+                "downtime_duration",
+                "Downtime Duration (minutes)",
+                "number",
+                None,
+                11,
+                False,
+                "order_type",
+                "Reactive",
+            ),
+            (
+                "root_cause",
+                "Root Cause",
+                "textarea",
+                None,
+                12,
+                False,
+                "order_type",
+                "Reactive",
+            ),
+            (
+                "recovery",
+                "Recovery/Resolution",
+                "textarea",
+                None,
+                13,
+                False,
+                "order_type",
+                "Reactive",
+            ),
+            (
+                "schedule_name",
+                "Schedule Name",
+                "text",
+                None,
+                14,
+                False,
+                "order_type",
+                "PM",
+            ),
+            (
+                "frequency",
+                "Frequency",
+                "select",
+                "frequency",
+                15,
+                False,
+                "order_type",
+                "PM",
+            ),
+            (
+                "estimated_completion_time",
+                "Estimated Time (minutes)",
+                "number",
+                None,
+                16,
+                False,
+                "order_type",
+                "PM",
+            ),
+        ],
+    },
+    {
+        "module": "spare_parts",
+        "fields": [
+            ("description", "Description", "textarea", None, 0, True),
+            ("manufacturer", "Manufacturer", "select", "manufacturer", 1, False),
+            ("manufacturer_part_id", "Manufacturer Part ID", "text", None, 2, False),
+            ("stock_quantity", "Stock Quantity", "number", None, 3, True),
+            ("location", "Location", "select", "part_location", 4, False),
+            ("min_quantity", "Minimum Quantity", "number", None, 5, False),
+        ],
+    },
+    {
+        # User form fields. ``team_id``, ``satellite_point_id`` and ``roles`` are
+        # linked (reference) fields pointing at the Team, Satellite Point and Role
+        # tables respectively.
+        "module": "users",
+        "fields": [
+            ("username", "Username", "text", None, 0, True),
+            ("email", "Email", "text", None, 1, True),
+            ("password", "Password", "text", None, 2, False),
+            ("team_id", "Shift Team", "reference", "teams", 3, False),
+            (
+                "satellite_point_id",
+                "Satellite Point",
+                "reference",
+                "satellite_points",
+                4,
+                False,
+            ),
+            ("roles", "Roles", "reference", "roles", 5, False),
+            ("is_active", "Is Active", "checkbox", None, 6, False),
+        ],
+    },
+    {
+        # Schedule record fields shown on the planning "Create/Edit Schedule"
+        # form. ``planning_status`` is a fixed lifecycle enum, so it carries no
+        # managed dropdown category.
+        "module": "planning",
+        "fields": [
+            ("name", "Schedule Name", "text", None, 0, True),
+            ("start_date", "Start Date", "date", None, 1, True),
+            ("end_date", "End Date", "date", None, 2, True),
+            ("planning_status", "Status", "select", "planning_status", 3, False),
+        ],
+    },
+    {
+        # Report record fields shown on the reporting "Generate Report" form.
+        # ``report_type`` is a fixed enum the backend branches on; the shift_*
+        # and weekend_* fields are shown conditionally based on it. ``team_id``
+        # is a linked (reference) field pointing at the Team table.
+        "module": "reporting",
+        "fields": [
+            ("title", "Title", "text", None, 0, False),
+            ("report_type", "Report Type", "select", "report_type", 1, True),
+            ("team_id", "Team", "reference", "teams", 2, False),
+            (
+                "shift_date",
+                "Shift Date",
+                "date",
+                None,
+                3,
+                False,
+                "report_type",
+                "shift_report",
+            ),
+            (
+                "shift_name",
+                "Shift (Shift Report)",
+                "select",
+                "shift_name",
+                4,
+                False,
+                "report_type",
+                "shift_report",
+            ),
+            (
+                "handover_from_previous",
+                "Handover from Previous Shift",
+                "textarea",
+                None,
+                5,
+                False,
+                "report_type",
+                "shift_report",
+            ),
+            (
+                "handover_to_next",
+                "Handover to Next Shift",
+                "textarea",
+                None,
+                6,
+                False,
+                "report_type",
+                "shift_report",
+            ),
+            (
+                "weekend_date",
+                "Weekend Date",
+                "date",
+                None,
+                7,
+                False,
+                "report_type",
+                "weekend_report",
+            ),
+            (
+                "weekend_shift",
+                "Shift (Weekend Report)",
+                "select",
+                "weekend_shift",
+                8,
+                False,
+                "report_type",
+                "weekend_report",
+            ),
+        ],
+    },
 ]
 
 
-def _create_settings(logger):
-    """Upsert default settings, adding any missing category/value pairs."""
+def _ensure_field_definition_columns(logger):
+    """Add newer FieldDefinition columns to pre-existing tables if missing.
+
+    The project has no migration framework (schema is created via
+    ``db.create_all``), so a database created before a column was introduced
+    would lack it. This performs an idempotent ``ALTER TABLE ... ADD COLUMN``
+    for additive, nullable columns. ``ADD COLUMN`` is standard SQL supported by
+    both SQLite (dev) and PostgreSQL (prod).
+    """
+    table = FieldDefinition.__tablename__
+    try:
+        existing = {col["name"] for col in inspect(db.engine).get_columns(table)}
+    except Exception as exc:  # pragma: no cover - inspection failure is rare
+        logger.warning(f"Could not inspect {table} columns: {exc}")
+        return
+    additive_columns = {
+        "depends_on": "VARCHAR(100)",
+        "depends_on_value": "VARCHAR(255)",
+    }
+    for name, ddl in additive_columns.items():
+        if name in existing:
+            continue
+        try:
+            db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+            db.session.commit()
+            logger.info(f"Added missing column {table}.{name}.")
+        except Exception as exc:  # pragma: no cover - defensive
+            db.session.rollback()
+            logger.warning(f"Could not add column {table}.{name}: {exc}")
+
+
+def _create_field_definitions(logger):
+    """Upsert default field definitions for module forms."""
+    _ensure_field_definition_columns(logger)
     count = 0
+    for group in _DEFAULT_FIELD_DEFINITIONS:
+        module = group["module"]
+        for field in group["fields"]:
+            (
+                field_key,
+                label,
+                field_type,
+                setting_category,
+                sort_order,
+                is_required,
+            ) = field[:6]
+            depends_on = field[6] if len(field) > 6 else None
+            depends_on_value = field[7] if len(field) > 7 else None
+            field_def, created = _get_or_create(
+                FieldDefinition, module=module, field_key=field_key
+            )
+            field_def.label = label
+            field_def.field_type = field_type
+            field_def.setting_category = setting_category
+            field_def.sort_order = sort_order
+            field_def.is_required = is_required
+            field_def.is_active = True
+            field_def.is_system = True
+            field_def.depends_on = depends_on
+            field_def.depends_on_value = depends_on_value
+            if created:
+                count += 1
+    if count:
+        db.session.commit()
+        logger.info(f"Seeded {count} default field definitions.")
+    else:
+        db.session.commit()
+        logger.info("Default field definitions up to date.")
+
+
+def _ensure_setting_columns(logger):
+    """Add newer Setting columns to pre-existing tables if missing.
+
+    Mirrors :func:`_ensure_field_definition_columns`: the project creates schema
+    via ``db.create_all`` (no migrations), so a database seeded before a column
+    existed would lack it. Performs an idempotent, additive ``ADD COLUMN``.
+    """
+    table = Setting.__tablename__
+    try:
+        existing = {col["name"] for col in inspect(db.engine).get_columns(table)}
+    except Exception as exc:  # pragma: no cover - inspection failure is rare
+        logger.warning(f"Could not inspect {table} columns: {exc}")
+        return
+    additive_columns = {"is_protected": "BOOLEAN"}
+    for name, ddl in additive_columns.items():
+        if name in existing:
+            continue
+        try:
+            db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+            db.session.commit()
+            logger.info(f"Added missing column {table}.{name}.")
+        except Exception as exc:  # pragma: no cover - defensive
+            db.session.rollback()
+            logger.warning(f"Could not add column {table}.{name}: {exc}")
+
+
+def _create_settings(logger):
+    """Upsert default settings, adding any missing category/value pairs.
+
+    Existing rows are realigned to their canonical module so a category that
+    moves between modules (for example ``availability_status`` moving from
+    Simulation to Users) is reflected on databases seeded before the move. The
+    ``is_protected`` flag is kept in sync so managed enums (planning status,
+    report type, shift) are guarded on databases seeded before protection
+    existed.
+    """
+    _ensure_setting_columns(logger)
+    count = 0
+    realigned = 0
+    reprotected = 0
     for group in _DEFAULT_SETTINGS:
         category = group["category"]
         module = group["module"]
+        protected = bool(group.get("protected", False))
         for sort_order, (value, display_name) in enumerate(group["values"]):
             setting, created = _get_or_create(Setting, category=category, value=value)
             if created:
                 setting.display_name = display_name
                 setting.sort_order = sort_order
                 setting.module = module
+                setting.is_protected = protected
                 count += 1
-    if count:
+            else:
+                if setting.module != module:
+                    setting.module = module
+                    realigned += 1
+                if bool(setting.is_protected) != protected:
+                    setting.is_protected = protected
+                    reprotected += 1
+    if count or realigned or reprotected:
         db.session.commit()
-        logger.info(f"Seeded {count} default settings.")
+        logger.info(
+            f"Seeded {count} default settings "
+            f"({realigned} realigned, {reprotected} reprotected)."
+        )
     else:
         logger.info("Default settings up to date.")
 
@@ -466,8 +857,9 @@ def populate_dummy_data(logger):
     """Populates the database with initial dummy data."""
     logger = _get_seed_logger(logger)
 
-    # Settings are seeded independently so they exist even on pre-populated DBs
+    # Settings and field metadata are seeded even on pre-populated DBs
     _create_settings(logger)
+    _create_field_definitions(logger)
 
     logger.info("Checking if database needs to be populated.")
     first_role = Role.query.first()

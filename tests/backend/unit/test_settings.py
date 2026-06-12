@@ -6,12 +6,14 @@ import pytest
 from src.services.db_utils import Setting, db
 from src.services.settings_service import (
     ALLOWED_SETTING_MODULES,
+    FIELD_SUPPORTING_MODULES,
     SETTINGS_MODULE_DEFINITIONS,
     generate_setting_value,
     get_settings_for_category,
     get_settings_for_module,
     get_settings_page_modules,
     is_allowed_setting_category,
+    module_supports_fields,
     slugify_setting_value,
 )
 
@@ -105,6 +107,15 @@ class TestSettingModel:
 
 class TestSettingsService:
     """Tests for the settings_service helper functions."""
+
+    def test_module_supports_fields(self):
+        """Simulation opts out of custom fields; entity modules keep them."""
+        assert module_supports_fields("assets") is True
+        assert module_supports_fields("reporting") is True
+        assert module_supports_fields("planning") is True
+        assert module_supports_fields("simulation") is False
+        assert "simulation" not in FIELD_SUPPORTING_MODULES
+        assert "assets" in FIELD_SUPPORTING_MODULES
 
     def test_allowed_modules_match_definitions(self):
         """Canonical module IDs stay in sync with page definitions."""

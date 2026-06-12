@@ -8,12 +8,35 @@ global.initAdvancedTable = jest.fn();
 const {
   renderSparePartId,
   getSparePartsColumns,
+  getCustomColumns,
   initSparePartsTable,
 } = require("../../../../src/static/js/pages/spare-parts");
 
 describe("Spare Parts Page - Render Functions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe("getCustomColumns", () => {
+    test("returns [] when missing or invalid", () => {
+      document.body.innerHTML = "";
+      expect(getCustomColumns("spare-parts-custom-columns")).toEqual([]);
+      document.body.innerHTML = '<div id="spare-parts-custom-columns">x</div>';
+      expect(getCustomColumns("spare-parts-custom-columns")).toEqual([]);
+    });
+
+    test("maps metadata and appends to init", () => {
+      document.body.innerHTML =
+        '<div id="spare-parts-data">[{"id":1}]</div>' +
+        '<div id="spare-parts-custom-columns">[{"key":"grade","label":"Grade"}]</div>';
+      initSparePartsTable();
+      const cols = global.initAdvancedTable.mock.calls[0][2];
+      expect(cols[cols.length - 1]).toEqual({
+        key: "grade",
+        label: "Grade",
+        type: "text",
+      });
+    });
   });
 
   describe("Initialization", () => {

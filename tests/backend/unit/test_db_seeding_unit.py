@@ -3,13 +3,25 @@ from unittest.mock import MagicMock, patch
 
 from src.services.db_seeding import (
     _assign_technician_teams,
+    _create_field_definitions,
     _create_maintenance_orders,
+    _create_settings,
     _get_or_create,
     _resolve_mo_assignees,
     get_seeding_base_date,
     populate_dummy_data,
 )
-from src.services.db_utils import Asset, MaintenanceOrder, Role, Skill, Team, User, db
+from src.services.db_utils import (
+    Asset,
+    FieldDefinition,
+    MaintenanceOrder,
+    Role,
+    Setting,
+    Skill,
+    Team,
+    User,
+    db,
+)
 
 
 class TestDBSeeding:
@@ -86,6 +98,225 @@ class TestDBSeeding:
             instance, created = _get_or_create(Role, name="ExistingRole")
             assert instance.id == role.id
             assert created is False
+
+    def test_create_field_definitions_seeds_defaults(self, app):
+        """Default field definitions are created on first seed run."""
+        with app.app_context():
+            logger = MagicMock()
+            _create_field_definitions(logger)
+            assert FieldDefinition.query.count() > 0
+            logger.info.assert_called()
+
+    def test_create_field_definitions_idempotent(self, app):
+        """Re-running field definition seeding does not duplicate rows."""
+        with app.app_context():
+            logger = MagicMock()
+            _create_field_definitions(logger)
+            count_after_first = FieldDefinition.query.count()
+            _create_field_definitions(logger)
+            assert FieldDefinition.query.count() == count_after_first
+
+    def test_create_field_definitions_seeds_planning_and_reporting(self, app):
+        """Built-in planning and reporting fields are seeded as system fields."""
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            for module, expected_keys in (
+                ("planning", {"name", "start_date", "end_date", "planning_status"}),
+                ("reporting", {"title", "report_type"}),
+            ):
+                rows = FieldDefinition.query.filter_by(module=module).all()
+                assert rows, f"no field definitions seeded for {module}"
+                assert all(row.is_system for row in rows)
+                assert expected_keys.issubset({row.field_key for row in rows})
+
+    def test_ensure_field_definition_columns_is_idempotent(self, app):
+        """The additive-column migration is safe to run when columns exist."""
+        from src.services.db_seeding import _ensure_field_definition_columns
+
+        with app.app_context():
+            # Tables already created with all columns; running must not raise.
+            _ensure_field_definition_columns(MagicMock())
+            _ensure_field_definition_columns(MagicMock())
+
+    def test_ensure_field_definition_columns_adds_missing(self, app):
+        """A pre-existing table missing a newer column gets it added."""
+        from sqlalchemy import inspect, text
+
+        from src.services.db_seeding import _ensure_field_definition_columns
+        from src.services.db_utils import FieldDefinition, db
+
+        with app.app_context():
+            table = FieldDefinition.__tablename__
+            db.session.execute(text(f"ALTER TABLE {table} DROP COLUMN depends_on"))
+            db.session.commit()
+            before = {c["name"] for c in inspect(db.engine).get_columns(table)}
+            assert "depends_on" not in before
+
+            _ensure_field_definition_columns(MagicMock())
+
+            after = {c["name"] for c in inspect(db.engine).get_columns(table)}
+            assert "depends_on" in after
+
+    def test_create_field_definitions_seeds_linked_system_fields(self, app):
+        """Relational form fields are seeded as system reference fields."""
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            expected = {
+                ("maintenance_orders", "asset_id"): "assets",
+                ("maintenance_orders", "assignees"): "users",
+                ("users", "team_id"): "teams",
+                ("users", "satellite_point_id"): "satellite_points",
+                ("users", "roles"): "roles",
+                ("reporting", "team_id"): "teams",
+            }
+            for (module, key), target in expected.items():
+                row = FieldDefinition.query.filter_by(
+                    module=module, field_key=key
+                ).first()
+                assert row is not None, f"{module}.{key} not seeded"
+                assert row.field_type == "reference"
+                assert row.setting_category == target
+                assert row.is_system is True
+
+    def test_create_field_definitions_seeds_conditional_metadata(self, app):
+        """Built-in conditional fields carry depends_on metadata matching forms."""
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            expected = {
+                ("maintenance_orders", "schedule_name"): ("order_type", "PM"),
+                ("maintenance_orders", "frequency"): ("order_type", "PM"),
+                ("maintenance_orders", "downtime_duration"): (
+                    "order_type",
+                    "Reactive",
+                ),
+                ("reporting", "shift_name"): ("report_type", "shift_report"),
+                ("reporting", "weekend_shift"): ("report_type", "weekend_report"),
+            }
+            for (module, key), (parent, value) in expected.items():
+                row = FieldDefinition.query.filter_by(
+                    module=module, field_key=key
+                ).first()
+                assert row is not None, f"{module}.{key} not seeded"
+                assert row.depends_on == parent
+                assert row.depends_on_value == value
+
+    def test_create_field_definitions_disambiguates_reporting_shift_labels(self, app):
+        """The two reporting Shift fields get distinct, descriptive labels."""
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            shift = FieldDefinition.query.filter_by(
+                module="reporting", field_key="shift_name"
+            ).first()
+            weekend = FieldDefinition.query.filter_by(
+                module="reporting", field_key="weekend_shift"
+            ).first()
+            assert shift.label == "Shift (Shift Report)"
+            assert weekend.label == "Shift (Weekend Report)"
+
+    def test_create_settings_owns_availability_under_users(self, app):
+        """availability_status is seeded under the Users module."""
+        with app.app_context():
+            _create_settings(MagicMock())
+            rows = Setting.query.filter_by(category="availability_status").all()
+            assert rows
+            assert all(row.module == "users" for row in rows)
+
+    def test_create_settings_realigns_moved_category_module(self, app):
+        """A pre-existing availability row under simulation is realigned to users."""
+        with app.app_context():
+            db.session.add(
+                Setting(
+                    module="simulation",
+                    category="availability_status",
+                    value="Available",
+                    display_name="Available",
+                )
+            )
+            db.session.commit()
+            _create_settings(MagicMock())
+            row = Setting.query.filter_by(
+                category="availability_status", value="Available"
+            ).first()
+            assert row.module == "users"
+
+    def test_create_settings_seeds_protected_managed_enums(self, app):
+        """Planning/reporting managed enums are seeded as protected options."""
+        with app.app_context():
+            _create_settings(MagicMock())
+            expected = {
+                ("planning_status", "Draft"),
+                ("planning_status", "Locked"),
+                ("report_type", "shift_report"),
+                ("report_type", "weekend_report"),
+                ("shift_name", "Early"),
+                ("weekend_shift", "Night"),
+            }
+            for category, value in expected:
+                row = Setting.query.filter_by(category=category, value=value).first()
+                assert row is not None, f"missing {category}/{value}"
+                assert row.is_protected is True
+
+    def test_create_settings_keeps_human_labels_for_managed_enums(self, app):
+        """Managed-enum display labels match the values shown on the forms."""
+        with app.app_context():
+            _create_settings(MagicMock())
+            report_type = Setting.query.filter_by(
+                category="report_type", value="shift_report"
+            ).first()
+            shift = Setting.query.filter_by(
+                category="shift_name", value="Early"
+            ).first()
+            assert report_type.display_name == "Shift Production Report"
+            assert shift.display_name == "Early (06:00 - 18:00)"
+
+    def test_create_settings_reprotects_existing_managed_option(self, app):
+        """An existing managed option seeded before protection is reprotected."""
+        with app.app_context():
+            db.session.add(
+                Setting(
+                    module="planning",
+                    category="planning_status",
+                    value="Draft",
+                    display_name="Draft",
+                    is_protected=False,
+                )
+            )
+            db.session.commit()
+            _create_settings(MagicMock())
+            row = Setting.query.filter_by(
+                category="planning_status", value="Draft"
+            ).first()
+            assert row.is_protected is True
+
+    def test_ensure_setting_columns_is_idempotent(self, app):
+        """Re-running the column check on an up-to-date table is a no-op."""
+        from sqlalchemy import inspect
+
+        from src.services.db_seeding import _ensure_setting_columns
+
+        with app.app_context():
+            _ensure_setting_columns(MagicMock())
+            _ensure_setting_columns(MagicMock())
+            cols = {c["name"] for c in inspect(db.engine).get_columns("setting")}
+            assert "is_protected" in cols
+
+    def test_ensure_setting_columns_adds_missing(self, app):
+        """A pre-existing setting table missing is_protected gets it added."""
+        from sqlalchemy import inspect, text
+
+        from src.services.db_seeding import _ensure_setting_columns
+
+        with app.app_context():
+            table = Setting.__tablename__
+            db.session.execute(text(f"ALTER TABLE {table} DROP COLUMN is_protected"))
+            db.session.commit()
+            before = {c["name"] for c in inspect(db.engine).get_columns(table)}
+            assert "is_protected" not in before
+
+            _ensure_setting_columns(MagicMock())
+
+            after = {c["name"] for c in inspect(db.engine).get_columns(table)}
+            assert "is_protected" in after
 
     def test_create_maintenance_orders_logic(self, app):
         """Test specific logic for mapping assets and skills in MO seeding."""

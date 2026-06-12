@@ -122,6 +122,22 @@ describe("helpers", () => {
     expect(S.categoryLabel("mo_status")).toBe("MO Status");
   });
 
+  test("categoryLabel prefers a friendly label from the label map", () => {
+    expect(
+      S.categoryLabel("assets__region", { assets__region: "Service Region" }),
+    ).toBe("Service Region");
+  });
+
+  test("parseCategoryLabels reads JSON and falls back to {} on bad data", () => {
+    const good = document.createElement("div");
+    good.setAttribute("data-category-labels", '{"assets__region":"Region"}');
+    expect(S.parseCategoryLabels(good)).toEqual({ assets__region: "Region" });
+
+    const bad = document.createElement("div");
+    bad.setAttribute("data-category-labels", "{not valid json");
+    expect(S.parseCategoryLabels(bad)).toEqual({});
+  });
+
   test("groupByCategory groups rows by their category", () => {
     const grouped = S.groupByCategory(SAMPLE);
     expect(Object.keys(grouped).sort()).toEqual(["asset_type", "cost_center"]);
@@ -139,6 +155,8 @@ describe("rendering", () => {
   test("renderRow shows active and inactive badges with data attributes", () => {
     const active = S.renderRow(SAMPLE[0], "assets");
     expect(active).toContain("badge-success");
+    // No standalone Value column: display name, order, active, actions only.
+    expect((active.match(/<td/g) || []).length).toBe(4);
     expect(active).toContain('data-action="edit"');
     expect(active).toContain('data-id="1"');
     expect(active).toContain('data-is-active="true"');
@@ -154,10 +172,17 @@ describe("rendering", () => {
     expect(html).toContain('data-category="<x>"');
   });
 
-  test("renderModuleHtml falls back to alphabetical order without an order list", () => {
-    const html = S.renderModuleHtml(SAMPLE, "assets");
-    expect(html.indexOf("Asset Type")).toBeLessThan(
-      html.indexOf("Cost Center"),
+  test("renderModuleHtml omits categories not in the authoritative order list", () => {
+    // cost_center has values in SAMPLE but is not an authoritative category here,
+    // so it must not render — it would be an orphan from a deleted field.
+    const html = S.renderModuleHtml(SAMPLE, "assets", ["asset_type"]);
+    expect(html).toContain("Asset Type");
+    expect(html).not.toContain("Cost Center");
+  });
+
+  test("renderModuleHtml shows the empty state when no categories are authoritative", () => {
+    expect(S.renderModuleHtml(SAMPLE, "assets")).toContain(
+      "No settings configured",
     );
   });
 
@@ -198,6 +223,32 @@ describe("rendering", () => {
     expect(S.renderModuleHtml([], "assets")).toContain(
       "No settings configured",
     );
+  });
+
+  test("renderRow flags protected rows and hides their delete button", () => {
+    const html = S.renderRow(
+      {
+        id: 9,
+        category: "report_type",
+        value: "shift_report",
+        display_name: "Shift Production Report",
+        sort_order: 0,
+        is_active: true,
+        module: "reporting",
+        is_protected: true,
+      },
+      "reporting",
+    );
+    expect(html).toContain("System");
+    expect(html).toContain('data-is-protected="true"');
+    expect(html).not.toContain('data-action="delete"');
+  });
+
+  test("renderRow keeps the delete button for unprotected rows", () => {
+    const html = S.renderRow(SAMPLE[0], "assets");
+    expect(html).toContain('data-action="delete"');
+    expect(html).toContain('data-is-protected="false"');
+    expect(html).not.toContain("System");
   });
 });
 
@@ -253,6 +304,26 @@ describe("modal form", () => {
     expect(
       document.getElementById("settingFormModalTitle").textContent,
     ).toContain("Edit");
+  });
+
+  test("openEditForm disables the active toggle for protected options", () => {
+    S.openEditForm({
+      id: 9,
+      module: "reporting",
+      category: "report_type",
+      value: "shift_report",
+      displayName: "Shift Production Report",
+      sortOrder: 0,
+      isActive: true,
+      isProtected: true,
+    });
+    expect(document.getElementById("settingIsActive").disabled).toBe(true);
+  });
+
+  test("openAddForm re-enables the active toggle after a protected edit", () => {
+    document.getElementById("settingIsActive").disabled = true;
+    S.openAddForm("assets", "asset_type");
+    expect(document.getElementById("settingIsActive").disabled).toBe(false);
   });
 
   test("openAddForm does not throw when jQuery is unavailable", () => {

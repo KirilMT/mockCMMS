@@ -2,6 +2,7 @@
 """Service helpers and canonical metadata for the Setting model."""
 
 import re
+from typing import Any
 
 from .db_utils import Setting
 
@@ -10,7 +11,7 @@ _MAX_VALUE_GENERATION_ATTEMPTS = 100
 # Single source of truth for settings modules shown on /settings and validated
 # by the settings API. ``categories`` defines display order on the page and the
 # allowlist for POST /api/v1/settings. ``flag``/``default`` gate modular apps.
-SETTINGS_MODULE_DEFINITIONS = [
+SETTINGS_MODULE_DEFINITIONS: list[dict[str, Any]] = [
     {
         "id": "assets",
         "label": "Assets",
@@ -39,13 +40,16 @@ SETTINGS_MODULE_DEFINITIONS = [
         "id": "users",
         "label": "Users",
         "icon": "fa-users",
-        "categories": ["user_role"],
+        "categories": ["user_role", "availability_status"],
     },
     {
         "id": "reporting",
         "label": "Reporting",
         "icon": "fa-chart-line",
-        "categories": [],
+        # ``report_type`` and the two shift lists are managed enums with
+        # protected system values: labels and ordering are editable but the
+        # backend-critical machine values cannot be deleted or deactivated.
+        "categories": ["report_type", "shift_name", "weekend_shift"],
         "flag": "REPORTING_ENABLED",
         "default": "false",
     },
@@ -53,7 +57,9 @@ SETTINGS_MODULE_DEFINITIONS = [
         "id": "planning",
         "label": "Planning",
         "icon": "fa-project-diagram",
-        "categories": [],
+        # ``planning_status`` is a managed lifecycle enum with protected system
+        # values (Draft/Planned/Published/Locked).
+        "categories": ["planning_status"],
         "flag": "PLANNING_ENABLED",
         "default": "true",
     },
@@ -61,11 +67,27 @@ SETTINGS_MODULE_DEFINITIONS = [
         "id": "simulation",
         "label": "Simulation",
         "icon": "fa-vial",
-        "categories": ["availability_status"],
+        # ``availability_status`` now lives under Users (it is a User attribute the
+        # Technician Availability tool also consumes). Simulation has no dropdowns
+        # of its own and no per-record entity for custom fields.
+        "categories": [],
+        "supports_fields": False,
     },
 ]
 
 ALLOWED_SETTING_MODULES = frozenset(m["id"] for m in SETTINGS_MODULE_DEFINITIONS)
+
+# Modules that expose the "Fields" (custom field definitions) capability. A
+# module opts out by setting ``"supports_fields": False`` in its definition.
+FIELD_SUPPORTING_MODULES = frozenset(
+    m["id"] for m in SETTINGS_MODULE_DEFINITIONS if m.get("supports_fields", True)
+)
+
+
+def module_supports_fields(module):
+    """Return True when a module exposes user-defined custom fields."""
+    return module in FIELD_SUPPORTING_MODULES
+
 
 ALLOWED_CATEGORIES_BY_MODULE = {
     m["id"]: frozenset(m["categories"]) for m in SETTINGS_MODULE_DEFINITIONS

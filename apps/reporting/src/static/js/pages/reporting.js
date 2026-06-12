@@ -20,13 +20,24 @@ function renderReportId(val, row) {
  * @param {string} val - The report type value
  * @returns {string} HTML badge string
  */
+function humanizeReportType(val) {
+  return String(val || "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, function (c) {
+      return c.toUpperCase();
+    });
+}
+
 function renderReportType(val) {
   const typeColors = {
     shift_report: "primary",
     weekend_report: "success",
   };
-  const displayName =
-    val === "shift_report" ? "Shift Report" : "Weekend Report";
+  const builtinNames = {
+    shift_report: "Shift Report",
+    weekend_report: "Weekend Report",
+  };
+  const displayName = builtinNames[val] || humanizeReportType(val);
   const color = typeColors[val] || "secondary";
   return `<span class="badge bg-${color}">${displayName}</span>`;
 }
@@ -78,18 +89,35 @@ function getReportingColumns() {
 }
 
 /**
+ * Read user-defined custom columns from the page (if any).
+ * @param {string} elementId - DOM id of the JSON script tag
+ * @returns {Array} Column configuration array for custom fields
+ */
+function getCustomColumns(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return [];
+  let cols;
+  try {
+    cols = JSON.parse(el.textContent);
+  } catch (e) {
+    return [];
+  }
+  return (cols || []).map(function (c) {
+    return { key: c.key, label: c.label, type: "text" };
+  });
+}
+
+/**
  * Initialize Reporting table
  */
 function initReportingTable() {
   const reportingDataElement = document.getElementById("reporting-data");
   if (reportingDataElement) {
     const reportingData = JSON.parse(reportingDataElement.textContent);
-    initAdvancedTable(
-      "reportingTable",
-      reportingData,
-      getReportingColumns(),
-      25,
+    const columns = getReportingColumns().concat(
+      getCustomColumns("reporting-custom-columns"),
     );
+    initAdvancedTable("reportingTable", reportingData, columns, 25);
   }
 }
 
@@ -103,8 +131,10 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     renderReportId,
     renderReportType,
+    humanizeReportType,
     renderShift,
     getReportingColumns,
+    getCustomColumns,
     initReportingTable,
   };
 }

@@ -1,5 +1,6 @@
 {% extends "/base.html" %}
 
+{% from "macros.html" import custom_fields_display %}
 {% block title %}
     {{ schedule.name }} - Planning{%
     endblock %}
@@ -35,12 +36,28 @@
                     </p>
                 </div>
                 <div class="col-md-4 text-right">
+                    <a href="{{ url_for('planning.edit_schedule', schedule_id=schedule.id) }}"
+                       class="btn btn-outline-secondary">
+                        <i class="fas fa-edit"></i> Edit
+                    </a>
                     <a href="{{ url_for('planning.planning_index') }}"
                        class="btn btn-secondary">
                         <i class="fas fa-arrow-left"></i> Back to Schedules
                     </a>
                 </div>
             </div>
+            {% if custom_fields %}
+                <div class="row mb-3">
+                    <div class="col-12">
+                        <div class="card">
+                            <div class="card-body">
+                                <h5 class="text-muted">Additional Information</h5>
+                                {{ custom_fields_display(custom_fields) }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
             <!-- Planning Mode Selection & Actions -->
             <div class="row mb-3">
                 <div class="col-12">

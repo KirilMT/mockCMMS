@@ -8,6 +8,7 @@ global.initAdvancedTable = jest.fn();
 const {
   renderOrderId,
   getMaintenanceOrdersColumns,
+  getCustomColumns,
   cleanupTableState,
   initMaintenanceOrdersTable,
 } = require("../../../../src/static/js/pages/maintenance-orders");
@@ -15,6 +16,29 @@ const {
 describe("Maintenance Orders Page", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  describe("getCustomColumns", () => {
+    test("returns [] when missing or invalid", () => {
+      document.body.innerHTML = "";
+      expect(getCustomColumns("mos-custom-columns")).toEqual([]);
+      document.body.innerHTML = '<div id="mos-custom-columns">x</div>';
+      expect(getCustomColumns("mos-custom-columns")).toEqual([]);
+    });
+
+    test("maps metadata and appends to init", () => {
+      localStorage.clear();
+      document.body.innerHTML =
+        '<div id="mos-data">[{"id":1}]</div>' +
+        '<div id="mos-custom-columns">[{"key":"vendor","label":"Vendor"}]</div>';
+      initMaintenanceOrdersTable();
+      const cols = global.initAdvancedTable.mock.calls[0][2];
+      expect(cols[cols.length - 1]).toEqual({
+        key: "vendor",
+        label: "Vendor",
+        type: "text",
+      });
+    });
   });
 
   describe("Initialization", () => {

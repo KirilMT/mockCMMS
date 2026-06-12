@@ -26,6 +26,7 @@ class TestMainRoutes:
         assert response.status_code == 200
         assert b"Settings" in response.data
         assert b'data-settings-module="assets"' in response.data
+        assert b'data-fields-module="assets"' in response.data
         assert b'data-settings-module="maintenance_orders"' in response.data
 
     def test_settings_page_requires_login(self, client):

@@ -484,6 +484,15 @@ class ReportGenerator:
         f.write(f"Report: {title}\n")
         f.write("=" * 50 + "\n\n")
         f.write(f"Generated: {data.get('generated_at', 'N/A')}\n")
+        ri = data.get("report_info") or {}
+        if ri.get("team_name"):
+            f.write(f"Team: {ri['team_name']}\n")
+        custom_fields = data.get("custom_fields") or []
+        if custom_fields:
+            f.write("\nDetails:\n")
+            for cf in custom_fields:
+                f.write(f"  {cf.get('label', '')}: {cf.get('value', '')}\n")
+            return
         items = (
             data.get("maintenance_orders")
             or data.get("incidents")
@@ -495,9 +504,22 @@ class ReportGenerator:
             f.write(str(item) + "\n")
 
     def _generate_generic_markdown(self, f, data, title):
-        """Generate generic Markdown report for legacy types."""
+        """Generate generic Markdown report for legacy/custom types."""
         f.write(f"# {title}\n\n")
+        if data.get("type_label"):
+            f.write(f"**Report Type:** {data['type_label']}\n")
         f.write(f"**Generated:** {data.get('generated_at', 'N/A')}\n")
+        ri = data.get("report_info") or {}
+        if ri.get("team_name"):
+            f.write(f"**Team:** {ri['team_name']}\n")
+        # Custom (form-driven) report types: render their field/value pairs.
+        custom_fields = data.get("custom_fields") or []
+        if custom_fields:
+            f.write("\n## Details\n\n")
+            f.write("| Field | Value |\n|---|---|\n")
+            for cf in custom_fields:
+                f.write(f"| {cf.get('label', '')} | {cf.get('value', '')} |\n")
+            return
         items = (
             data.get("maintenance_orders")
             or data.get("incidents")

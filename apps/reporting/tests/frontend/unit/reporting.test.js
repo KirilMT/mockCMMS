@@ -9,8 +9,10 @@ global.initAdvancedTable = jest.fn();
 const {
   renderReportId,
   renderReportType,
+  humanizeReportType,
   renderShift,
   getReportingColumns,
+  getCustomColumns,
   initReportingTable,
 } = require("../../../src/static/js/pages/reporting");
 
@@ -47,6 +49,22 @@ describe("Reporting Page", () => {
     test("renders unknown type with secondary badge", () => {
       const result = renderReportType("unknown_type");
       expect(result).toContain("bg-secondary");
+    });
+
+    test("humanises a custom report type label", () => {
+      const result = renderReportType("safety_audit");
+      expect(result).toContain("bg-secondary");
+      expect(result).toContain("Safety Audit");
+    });
+  });
+
+  describe("humanizeReportType", () => {
+    test("title-cases an underscored value", () => {
+      expect(humanizeReportType("safety_audit")).toBe("Safety Audit");
+    });
+
+    test("handles empty input", () => {
+      expect(humanizeReportType("")).toBe("");
     });
   });
 
@@ -112,6 +130,28 @@ describe("Reporting Page", () => {
     });
   });
 
+  describe("getCustomColumns", () => {
+    test("returns [] when the element is missing", () => {
+      document.body.innerHTML = "";
+      expect(getCustomColumns("reporting-custom-columns")).toEqual([]);
+    });
+
+    test("returns [] on invalid JSON", () => {
+      document.body.innerHTML =
+        '<script id="reporting-custom-columns" type="application/json">{bad</script>';
+      expect(getCustomColumns("reporting-custom-columns")).toEqual([]);
+    });
+
+    test("maps metadata to text column definitions", () => {
+      document.body.innerHTML =
+        '<script id="reporting-custom-columns" type="application/json">' +
+        '[{"key":"owner","label":"Owner"}]</script>';
+      expect(getCustomColumns("reporting-custom-columns")).toEqual([
+        { key: "owner", label: "Owner", type: "text" },
+      ]);
+    });
+  });
+
   describe("initReportingTable", () => {
     test("initializes table when data element exists", () => {
       document.body.innerHTML =
@@ -123,6 +163,16 @@ describe("Reporting Page", () => {
         expect.any(Array),
         25,
       );
+    });
+
+    test("appends custom columns when present", () => {
+      document.body.innerHTML =
+        '<script id="reporting-data" type="application/json">[{"id":1}]</script>' +
+        '<script id="reporting-custom-columns" type="application/json">' +
+        '[{"key":"owner","label":"Owner"}]</script>';
+      initReportingTable();
+      const columns = global.initAdvancedTable.mock.calls[0][2];
+      expect(columns.some((c) => c.key === "owner")).toBe(true);
     });
 
     test("does not initialize when data element missing", () => {

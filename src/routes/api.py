@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from src.services.db_utils import (
     Asset,
+    FieldDefinition,
     MaintenanceOrder,
     Role,
     Setting,
@@ -15,6 +16,16 @@ from src.services.db_utils import (
     TableConfiguration,
     User,
     db,
+)
+from src.services.field_definitions_service import (
+    generate_field_key,
+    generate_select_category,
+    get_dropdown_categories_for_module,
+    get_field_definitions_for_module,
+    is_custom_dropdown_category,
+    purge_custom_dropdown_options,
+    validate_field_definition_payload,
+    validate_field_dependency,
 )
 from src.services.settings_service import (
     ALLOWED_SETTING_MODULES,
@@ -662,6 +673,22 @@ def get_settings():
     return jsonify([s.to_dict() for s in settings])
 
 
+@api_bp.route("/v1/settings/categories", methods=["GET"])
+def get_setting_categories():
+    """Return a module's dropdown categories (fixed plus custom select fields).
+
+    Lets the settings page refresh its Dropdown Options pane after a custom select field
+    is added or removed, so the auto-created category appears without a full page
+    reload.
+    """
+    module = request.args.get("module")
+    if not module:
+        return jsonify({"error": "module query parameter is required"}), 400
+    if module not in ALLOWED_SETTING_MODULES:
+        return jsonify({"error": "Invalid module"}), 400
+    return jsonify(get_dropdown_categories_for_module(module))
+
+
 @api_bp.route("/v1/settings/<int:setting_id>", methods=["GET"])
 def get_setting(setting_id):
     """Get a single setting by ID."""
@@ -686,7 +713,9 @@ def create_setting():
     if data["module"] not in ALLOWED_SETTING_MODULES:
         return jsonify({"error": "Invalid module"}), 400
 
-    if not is_allowed_setting_category(data["module"], data["category"]):
+    if not is_allowed_setting_category(
+        data["module"], data["category"]
+    ) and not is_custom_dropdown_category(data["module"], data["category"]):
         return jsonify({"error": "Invalid category for this module"}), 400
 
     provided_value = str(data.get("value", "")).strip()
@@ -744,6 +773,21 @@ def update_setting(setting_id):
     if "is_active" in data and not isinstance(data["is_active"], bool):
         return jsonify({"error": "is_active must be a boolean"}), 400
 
+    # Protected options back a fixed enum the backend branches on: their label and
+    # ordering may be edited, but deactivating them would break those code paths.
+    if getattr(setting, "is_protected", False) and data.get("is_active") is False:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "This option is required by the system "
+                        "and cannot be disabled"
+                    )
+                }
+            ),
+            403,
+        )
+
     setting.display_name = data.get("display_name", setting.display_name)
     setting.sort_order = data.get("sort_order", setting.sort_order)
     setting.is_active = data.get("is_active", setting.is_active)
@@ -762,11 +806,226 @@ def delete_setting(setting_id):
     if error:
         return error
 
+    # Protected options back a fixed enum the backend branches on and must not be
+    # removed; only their label and ordering are user-editable.
+    if getattr(setting, "is_protected", False):
+        return (
+            jsonify(
+                {"error": "This option is required by the system and cannot be deleted"}
+            ),
+            403,
+        )
+
     db.session.delete(setting)
     success, error = safe_commit()
     if not success:
         return error
     return jsonify({"message": "Setting deleted"}), 200
+
+
+# --- Field Definition Endpoints ---
+
+
+@api_bp.route("/v1/field-definitions", methods=["GET"])
+def get_field_definitions():
+    """List field definitions with optional module filter."""
+    module = request.args.get("module")
+    if not module:
+        return jsonify({"error": "module query parameter is required"}), 400
+    if module not in ALLOWED_SETTING_MODULES:
+        return jsonify({"error": "Invalid module"}), 400
+
+    active_only = request.args.get("active_only", "false").lower() in ("true", "1")
+    fields = get_field_definitions_for_module(module, active_only=active_only)
+    return jsonify([field_def.to_dict() for field_def in fields])
+
+
+@api_bp.route("/v1/field-definitions/<int:field_id>", methods=["GET"])
+def get_field_definition(field_id):
+    """Get a single field definition by ID."""
+    field_def, error = get_entity_or_404(FieldDefinition, field_id, "Field definition")
+    if error:
+        return error
+    return jsonify(field_def.to_dict())
+
+
+@api_bp.route("/v1/field-definitions", methods=["POST"])
+@login_required
+def create_field_definition():
+    """Create a new field definition for a module form."""
+    data, error = validate_json_data(["label", "field_type", "module"])
+    if error:
+        return error
+
+    field_type = data["field_type"]
+    setting_category = data.get("setting_category") or None
+    ok, message = validate_field_definition_payload(
+        data["module"], field_type, setting_category
+    )
+    if not ok:
+        return jsonify({"error": message}), 400
+
+    provided_key = str(data.get("field_key", "")).strip()
+    if provided_key:
+        existing = FieldDefinition.query.filter_by(
+            module=data["module"], field_key=provided_key
+        ).first()
+        if existing:
+            return (
+                jsonify({"error": "Field with this module/key already exists"}),
+                409,
+            )
+        field_key = provided_key
+    else:
+        try:
+            field_key = generate_field_key(data["module"], data["label"])
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 409
+
+    if "is_required" in data and not isinstance(data["is_required"], bool):
+        return jsonify({"error": "is_required must be a boolean"}), 400
+    if "is_active" in data and not isinstance(data["is_active"], bool):
+        return jsonify({"error": "is_active must be a boolean"}), 400
+    if "sort_order" in data and (
+        isinstance(data["sort_order"], bool) or not isinstance(data["sort_order"], int)
+    ):
+        return jsonify({"error": "sort_order must be an integer"}), 400
+
+    # Custom select fields get a dedicated dropdown category, populated later
+    # under Settings -> Dropdown Options.
+    if field_type == "select" and not setting_category:
+        setting_category = generate_select_category(data["module"], field_key)
+
+    depends_on = (data.get("depends_on") or "").strip() or None
+    depends_on_value = data.get("depends_on_value")
+    if depends_on_value is not None:
+        depends_on_value = str(depends_on_value)
+    ok, message = validate_field_dependency(
+        data["module"], depends_on, depends_on_value, field_key
+    )
+    if not ok:
+        return jsonify({"error": message}), 400
+    if not depends_on:
+        depends_on, depends_on_value = None, None
+
+    new_field = FieldDefinition(
+        module=data["module"],
+        field_key=field_key,
+        label=data["label"],
+        field_type=field_type,
+        setting_category=setting_category,
+        sort_order=data.get("sort_order", 0),
+        is_required=data.get("is_required", False),
+        is_active=data.get("is_active", True),
+        is_system=False,
+        depends_on=depends_on,
+        depends_on_value=depends_on_value,
+    )
+    db.session.add(new_field)
+    duplicate_conflict = (
+        jsonify({"error": "Field with this module/key already exists"}),
+        409,
+    )
+    success, error = safe_commit(integrity_conflict=duplicate_conflict)
+    if not success:
+        return error
+    return jsonify(new_field.to_dict()), 201
+
+
+@api_bp.route("/v1/field-definitions/<int:field_id>", methods=["PUT"])
+@login_required
+def update_field_definition(field_id):
+    """Update an existing field definition."""
+    field_def, error = get_entity_or_404(FieldDefinition, field_id, "Field definition")
+    if error:
+        return error
+
+    data, error = validate_json_data()
+    if error:
+        return error
+
+    new_type = data.get("field_type", field_def.field_type)
+    if "setting_category" in data:
+        new_category = data["setting_category"] or None
+    elif new_type in ("select", "reference"):
+        new_category = field_def.setting_category
+    else:
+        new_category = None
+
+    ok, message = validate_field_definition_payload(
+        field_def.module, new_type, new_category
+    )
+    if not ok:
+        return jsonify({"error": message}), 400
+
+    # Ensure a custom select field always has its dedicated dropdown category.
+    if new_type == "select" and not new_category and not field_def.is_system:
+        new_category = generate_select_category(field_def.module, field_def.field_key)
+
+    if "sort_order" in data and (
+        isinstance(data["sort_order"], bool) or not isinstance(data["sort_order"], int)
+    ):
+        return jsonify({"error": "sort_order must be an integer"}), 400
+    if "is_required" in data and not isinstance(data["is_required"], bool):
+        return jsonify({"error": "is_required must be a boolean"}), 400
+    if "is_active" in data and not isinstance(data["is_active"], bool):
+        return jsonify({"error": "is_active must be a boolean"}), 400
+
+    if "depends_on" in data:
+        new_depends_on = (data.get("depends_on") or "").strip() or None
+    else:
+        new_depends_on = field_def.depends_on
+    if "depends_on_value" in data:
+        new_depends_value = data.get("depends_on_value")
+        if new_depends_value is not None:
+            new_depends_value = str(new_depends_value)
+    else:
+        new_depends_value = field_def.depends_on_value
+    ok, message = validate_field_dependency(
+        field_def.module, new_depends_on, new_depends_value, field_def.field_key
+    )
+    if not ok:
+        return jsonify({"error": message}), 400
+    if not new_depends_on:
+        new_depends_on, new_depends_value = None, None
+
+    field_def.label = data.get("label", field_def.label)
+    field_def.field_type = new_type
+    field_def.setting_category = new_category
+    field_def.sort_order = data.get("sort_order", field_def.sort_order)
+    field_def.is_required = data.get("is_required", field_def.is_required)
+    field_def.is_active = data.get("is_active", field_def.is_active)
+    field_def.depends_on = new_depends_on
+    field_def.depends_on_value = new_depends_value
+
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(field_def.to_dict())
+
+
+@api_bp.route("/v1/field-definitions/<int:field_id>", methods=["DELETE"])
+@login_required
+def delete_field_definition(field_id):
+    """Delete a field definition (hard delete)."""
+    field_def, error = get_entity_or_404(FieldDefinition, field_id, "Field definition")
+    if error:
+        return error
+
+    # Capture the dropdown category before deletion so its now-orphaned options
+    # can be cleaned up; otherwise they linger as a ghost card in Dropdown Options.
+    module = field_def.module
+    orphan_category = (
+        field_def.setting_category if field_def.field_type == "select" else None
+    )
+
+    db.session.delete(field_def)
+    if orphan_category:
+        purge_custom_dropdown_options(module, orphan_category)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify({"message": "Field definition deleted"}), 200
 
 
 # --- Enhanced Data Endpoints ---

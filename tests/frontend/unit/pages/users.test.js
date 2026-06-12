@@ -13,8 +13,35 @@ const {
   renderTeam,
   renderAvailability,
   getUsersColumns,
+  getCustomColumns,
   initUsersTable,
 } = userModule;
+
+describe("Users Page - Custom Columns", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test("getCustomColumns returns [] when missing or invalid", () => {
+    document.body.innerHTML = "";
+    expect(getCustomColumns("users-custom-columns")).toEqual([]);
+    document.body.innerHTML = '<div id="users-custom-columns">x</div>';
+    expect(getCustomColumns("users-custom-columns")).toEqual([]);
+  });
+
+  test("getCustomColumns maps metadata and appends to init", () => {
+    document.body.innerHTML =
+      '<div id="users-data">[{"id":1}]</div>' +
+      '<div id="users-custom-columns">[{"key":"badge","label":"Badge"}]</div>';
+    initUsersTable();
+    const cols = global.initAdvancedTable.mock.calls[0][2];
+    expect(cols[cols.length - 1]).toEqual({
+      key: "badge",
+      label: "Badge",
+      type: "text",
+    });
+  });
+});
 
 describe("Users Page - Render Functions", () => {
   beforeEach(() => {

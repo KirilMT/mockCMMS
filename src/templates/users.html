@@ -19,6 +19,7 @@
     <div id="usersTable" class="page-full-height"></div>
     {# Pass data to JS via hidden script tag #}
     <script type="application/json" id="users-data">{{ users | tojson }}</script>
+    <script type="application/json" id="users-custom-columns">{{ (custom_columns or []) | tojson }}</script>
     {% set settings_module = "users" %}
 
     {% include "components/settings_modal.html" %}

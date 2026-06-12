@@ -1,19 +1,19 @@
 {% extends "base.html" %}
 
 {% block title %}Settings - Mock CMMS{% endblock %}
-{% block extra_css %}
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/settings.css') }}">
+{%
+block extra_css %}
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='css/settings.css') }}" />
 {% endblock %}
 {% block content %}
     <div class="settings-container">
         <div class="row mb-4">
             <div class="col-md-12">
-                <h1>
-                    <i class="fas fa-cogs"></i> Settings
-                </h1>
+                <h1><i class="fas fa-cogs"></i> Settings</h1>
                 <p class="text-muted">
-                    Manage the dropdown and reference data used across the application.
+                    Manage dropdown reference data and form field definitions used across
+                    the application.
                 </p>
             </div>
         </div>
@@ -28,21 +28,30 @@
                         <div class="settings-module-label {% if loop.first %}first{% endif %}">
                             <i class="fas {{ m.icon }} mr-2"></i> {{ m.label }}
                         </div>
-                        <a class="nav-link settings-sublink {% if loop.first %}active{% endif %}"
-                           id="tab-{{ m.id }}-dropdowns"
-                           data-toggle="pill"
-                           href="#pane-{{ m.id }}-dropdowns"
-                           role="tab"
-                           aria-controls="pane-{{ m.id }}-dropdowns"
-                           aria-selected="{{ 'true' if loop.first else 'false' }}">
-                            Dropdown Options
-                        </a>
-                        <a class="nav-link settings-sublink disabled"
-                           href="#"
-                           tabindex="-1"
-                           aria-disabled="true">
-                            Fields <span class="badge badge-light">soon</span>
-                        </a>
+                        {% if m.get('supports_fields', True) %}
+                            <a class="nav-link settings-sublink {% if loop.first %}active{% endif %}"
+                               id="tab-{{ m.id }}-fields"
+                               data-toggle="pill"
+                               href="#pane-{{ m.id }}-fields"
+                               role="tab"
+                               aria-controls="pane-{{ m.id }}-fields"
+                               aria-selected="{{ 'true' if loop.first else 'false' }}">Fields</a>
+                            <a class="nav-link settings-sublink settings-subchild"
+                               id="tab-{{ m.id }}-dropdowns"
+                               data-toggle="pill"
+                               href="#pane-{{ m.id }}-dropdowns"
+                               role="tab"
+                               aria-controls="pane-{{ m.id }}-dropdowns"
+                               aria-selected="false">Dropdown Options</a>
+                        {% else %}
+                            <a class="nav-link settings-sublink"
+                               id="tab-{{ m.id }}-dropdowns"
+                               data-toggle="pill"
+                               href="#pane-{{ m.id }}-dropdowns"
+                               role="tab"
+                               aria-controls="pane-{{ m.id }}-dropdowns"
+                               aria-selected="false">Dropdown Options</a>
+                        {% endif %}
                     {% endfor %}
                 </div>
             </div>
@@ -50,13 +59,26 @@
             <div class="col-md-9">
                 <div class="tab-content" id="settings-tabContent">
                     {% for m in modules %}
-                        <div class="tab-pane fade {% if loop.first %}show active{% endif %}"
+                        {% if m.get('supports_fields', True) %}
+                            <div class="tab-pane fade {% if loop.first %}show active{% endif %}"
+                                 id="pane-{{ m.id }}-fields"
+                                 role="tabpanel"
+                                 aria-labelledby="tab-{{ m.id }}-fields">
+                                <div class="settings-fields-module" data-fields-module="{{ m.id }}">
+                                    <div class="text-center text-muted py-4">
+                                        <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
+                                    </div>
+                                </div>
+                            </div>
+                        {% endif %}
+                        <div class="tab-pane fade"
                              id="pane-{{ m.id }}-dropdowns"
                              role="tabpanel"
                              aria-labelledby="tab-{{ m.id }}-dropdowns">
                             <div class="settings-module"
                                  data-settings-module="{{ m.id }}"
-                                 data-categories="{{ m.categories | join(',') }}">
+                                 data-categories="{{ (module_categories[m.id] if module_categories else m.categories) | join(',') }}"
+                                 data-category-labels="{{ (module_category_labels[m.id] if module_category_labels else {}) | tojson }}">
                                 <div class="text-center text-muted py-4">
                                     <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
                                 </div>
@@ -83,9 +105,9 @@
                 </div>
                 <div class="modal-body">
                     <form id="settingForm">
-                        <input type="hidden" id="settingId">
-                        <input type="hidden" id="settingModule">
-                        <input type="hidden" id="settingCategory">
+                        <input type="hidden" id="settingId" />
+                        <input type="hidden" id="settingModule" />
+                        <input type="hidden" id="settingCategory" />
                         <div class="form-group">
                             <label for="settingDisplayName">
                                 Display Name <span class="text-danger">*</span>
@@ -94,7 +116,7 @@
                                    class="form-control"
                                    id="settingDisplayName"
                                    required
-                                   maxlength="255">
+                                   maxlength="255" />
                             <small class="form-text text-muted">
                                 Shown to users. The internal key is assigned automatically.
                             </small>
@@ -105,10 +127,10 @@
                                    class="form-control"
                                    id="settingSortOrder"
                                    value="0"
-                                   min="0">
+                                   min="0" />
                         </div>
                         <div class="form-group form-check">
-                            <input type="checkbox" class="form-check-input" id="settingIsActive" checked>
+                            <input type="checkbox" class="form-check-input" id="settingIsActive" checked />
                             <label class="form-check-label" for="settingIsActive">Active</label>
                         </div>
                     </form>
@@ -120,7 +142,127 @@
             </div>
         </div>
     </div>
+    <!-- Add/Edit Field Definition Modal -->
+    <div class="modal fade"
+         id="fieldFormModal"
+         tabindex="-1"
+         role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="fieldFormModalTitle">Add Field</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="fieldForm">
+                        <input type="hidden" id="fieldId" />
+                        <input type="hidden" id="fieldModule" />
+                        <div class="form-group">
+                            <label for="fieldLabel">
+                                Label <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="fieldLabel"
+                                   required
+                                   maxlength="255" />
+                            <small class="form-text text-muted">
+                                Shown on the form. The internal field key is assigned
+                                automatically.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="fieldType">
+                                Field Type <span class="text-danger">*</span>
+                            </label>
+                            <select class="form-control" id="fieldType" required>
+                                <option value="text">Text</option>
+                                <option value="textarea">Textarea</option>
+                                <option value="number">Number</option>
+                                <option value="date">Date</option>
+                                <option value="select">Dropdown</option>
+                                <option value="reference">Linked record</option>
+                                <option value="checkbox">Checkbox</option>
+                            </select>
+                        </div>
+                        <div class="form-text text-muted mb-3"
+                             id="fieldSelectHint"
+                             style="display: none">
+                            <i class="fas fa-info-circle"></i>
+                            A dropdown category is created automatically. Add its options later
+                            under <strong>Dropdown Options</strong>.
+                        </div>
+                        <div class="form-group" id="fieldReferenceGroup" style="display: none">
+                            <label for="fieldReferenceTarget">
+                                Links to <span class="text-danger">*</span>
+                            </label>
+                            <select class="form-control" id="fieldReferenceTarget">
+                                <option value="">Select a record source...</option>
+                                <option value="assets">Asset</option>
+                                <option value="maintenance_orders">Maintenance Order</option>
+                                <option value="spare_parts">Spare Part</option>
+                                <option value="users">User</option>
+                                <option value="teams">Team</option>
+                                <option value="roles">Role</option>
+                                <option value="satellite_points">Satellite Point</option>
+                            </select>
+                            <small class="form-text text-muted">
+                                This field becomes a dropdown of existing records from the
+                                selected source. The chosen record is linked by reference.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="fieldDependsOn">Show only when (optional)</label>
+                            <div class="form-row">
+                                <div class="col-md-6 mb-2 mb-md-0">
+                                    <select class="form-control" id="fieldDependsOn">
+                                        <option value="">Always show</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6" id="fieldDependsOnValueWrap" style="display: none">
+                                    <input type="text"
+                                           class="form-control"
+                                           id="fieldDependsOnValue"
+                                           placeholder="equals this value..."
+                                           maxlength="255" />
+                                </div>
+                            </div>
+                            <small class="form-text text-muted">
+                                Pick another field and the exact value it must have for this
+                                field to appear. Dropdown and Yes/No parents offer their
+                                valid values directly.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="fieldSortOrder">Sort Order</label>
+                            <input type="number"
+                                   class="form-control"
+                                   id="fieldSortOrder"
+                                   value="0"
+                                   min="0" />
+                        </div>
+                        <div class="form-group form-check">
+                            <input type="checkbox" class="form-check-input" id="fieldIsRequired" />
+                            <label class="form-check-label" for="fieldIsRequired">Required</label>
+                        </div>
+                        <div class="form-group form-check">
+                            <input type="checkbox" class="form-check-input" id="fieldIsActive" checked />
+                            <label class="form-check-label" for="fieldIsActive">Active</label>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="fieldFormSave">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
 {% endblock %}
 {% block extra_js %}
     <script src="{{ url_for('static', filename='js/pages/settings-page.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/pages/settings-fields-page.js') }}"></script>
 {% endblock %}

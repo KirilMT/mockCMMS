@@ -407,3 +407,44 @@ class TestPlanningRoutes:
                 response = client.post("/planning/schedules/1/run")
                 assert response.status_code == 500
                 assert "Database BOOM" in response.json["error"]
+
+
+class TestPlanningStatusOptions:
+    """The managed ``planning_status`` enum feeds the schedule forms."""
+
+    def test_options_fall_back_to_lifecycle_values(self, app):
+        """Without seeded settings the protected lifecycle values are used."""
+        from apps.planning.src.routes.planning import _planning_status_options
+
+        with app.app_context():
+            values = [opt["value"] for opt in _planning_status_options()]
+            assert values == ["Draft", "Planned", "Published", "Locked"]
+
+    def test_options_use_managed_labels_when_seeded(self, app):
+        """Seeded managed labels/ordering flow into the option list."""
+        from apps.planning.src.routes.planning import _planning_status_options
+        from src.services.db_utils import Setting, db
+
+        with app.app_context():
+            db.session.add(
+                Setting(
+                    module="planning",
+                    category="planning_status",
+                    value="Draft",
+                    display_name="Draft (working)",
+                    sort_order=0,
+                    is_active=True,
+                    is_protected=True,
+                )
+            )
+            db.session.commit()
+            options = _planning_status_options()
+            assert options[0] == {"value": "Draft", "label": "Draft (working)"}
+
+    def test_valid_statuses_always_include_lifecycle(self, app):
+        """The accepted set keeps the protected values even if deactivated."""
+        from apps.planning.src.routes.planning import _valid_planning_statuses
+
+        with app.app_context():
+            valid = _valid_planning_statuses()
+            assert {"Draft", "Planned", "Published", "Locked"} <= valid

@@ -98,6 +98,20 @@ function cleanupTableState() {
 /**
  * Initialize Maintenance Orders table
  */
+function getCustomColumns(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return [];
+  let cols;
+  try {
+    cols = JSON.parse(el.textContent);
+  } catch (e) {
+    return [];
+  }
+  return (cols || []).map(function (c) {
+    return { key: c.key, label: c.label, type: "text" };
+  });
+}
+
 function initMaintenanceOrdersTable() {
   // Clear localStorage if saved state is outdated (missing 'assignees' column)
   cleanupTableState();
@@ -105,7 +119,10 @@ function initMaintenanceOrdersTable() {
   const mosDataElement = document.getElementById("mos-data");
   if (mosDataElement) {
     const mosData = JSON.parse(mosDataElement.textContent);
-    initAdvancedTable("mosTable", mosData, getMaintenanceOrdersColumns(), 0);
+    const columns = getMaintenanceOrdersColumns().concat(
+      getCustomColumns("mos-custom-columns"),
+    );
+    initAdvancedTable("mosTable", mosData, columns, 0);
   }
 }
 
@@ -119,6 +136,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     renderOrderId,
     getMaintenanceOrdersColumns,
+    getCustomColumns,
     cleanupTableState,
     initMaintenanceOrdersTable,
   };

@@ -8,6 +8,13 @@ from functools import wraps
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 from sqlalchemy.orm import joinedload
 
+from src.services.custom_fields_service import (
+    build_custom_fields as _build_custom_fields,
+)
+from src.services.custom_fields_service import (
+    custom_columns_for_module as _custom_columns_for_module,
+)
+from src.services.custom_fields_service import save_custom_fields as _save_custom_fields
 from src.services.db_utils import (
     Asset,
     MaintenanceOrder,
@@ -18,6 +25,7 @@ from src.services.db_utils import (
     User,
     db,
 )
+from src.services.field_values_service import delete_field_values
 from src.services.settings_service import get_settings_for_category
 from src.services.shift_utils import get_shift_teams
 
@@ -301,10 +309,23 @@ def maintenance_grid_page(ids):
 def settings_page():
     """Render the dedicated settings page for managing reference data."""
     from src.app import get_env_bool
+    from src.services.field_definitions_service import (
+        get_dropdown_categories_for_module,
+    )
     from src.services.settings_service import get_settings_page_modules
 
     modules = get_settings_page_modules(get_env_bool)
-    return render_template("settings.html", modules=modules)
+    category_view = {
+        m["id"]: get_dropdown_categories_for_module(m["id"]) for m in modules
+    }
+    module_categories = {k: v["categories"] for k, v in category_view.items()}
+    module_category_labels = {k: v["labels"] for k, v in category_view.items()}
+    return render_template(
+        "settings.html",
+        modules=modules,
+        module_categories=module_categories,
+        module_category_labels=module_category_labels,
+    )
 
 
 # --- Asset Routes ---
@@ -312,9 +333,12 @@ def settings_page():
 @login_required
 def assets():
     all_assets = Asset.query.all()
-    return render_template(
-        "assets.html", assets=[asset.to_dict() for asset in all_assets]
-    )
+    asset_dicts = [asset.to_dict() for asset in all_assets]
+    ids = [asset.id for asset in all_assets]
+    columns, values_by_id = _custom_columns_for_module("assets", ids)
+    for asset_dict in asset_dicts:
+        asset_dict.update(values_by_id.get(asset_dict["id"], {}))
+    return render_template("assets.html", assets=asset_dicts, custom_columns=columns)
 
 
 @main_bp.route("/assets/add", methods=["GET", "POST"])
@@ -335,6 +359,7 @@ def add_asset():
                     "asset_detail.html",
                     asset=None,
                     active_mos=[],
+                    custom_fields=_build_custom_fields("assets", None),
                     **_asset_settings_context(),
                 ),
                 400,
@@ -350,12 +375,15 @@ def add_asset():
         )
         db.session.add(new_asset)
         db.session.commit()
+        _save_custom_fields("assets", new_asset.id, request.form)
+        db.session.commit()
         flash("Asset added successfully!", "success")
         return redirect(url_for("main.assets"))
     return render_template(
         "asset_detail.html",
         asset=None,
         active_mos=[],
+        custom_fields=_build_custom_fields("assets", None),
         **_asset_settings_context(),
     )
 
@@ -369,6 +397,7 @@ def asset_detail(asset_id):
         "asset_detail.html",
         asset=asset,
         active_mos=active_mos,
+        custom_fields=_build_custom_fields("assets", asset.id),
         **_asset_settings_context(),
     )
 
@@ -384,6 +413,7 @@ def edit_asset(asset_id):
         asset.asset_type = request.form["asset_type"]
         asset.cost_center = request.form["cost_center"]
         asset.status = request.form["status"]
+        _save_custom_fields("assets", asset.id, request.form)
         db.session.commit()
         flash("Asset updated successfully!", "success")
         return redirect(url_for("main.assets"))
@@ -392,6 +422,7 @@ def edit_asset(asset_id):
         "asset_detail.html",
         asset=asset,
         active_mos=active_mos,
+        custom_fields=_build_custom_fields("assets", asset.id),
         **_asset_settings_context(),
     )
 
@@ -401,6 +432,7 @@ def edit_asset(asset_id):
 def delete_asset(asset_id):
     asset = db.get_or_404(Asset, asset_id)
     db.session.delete(asset)
+    delete_field_values("assets", asset_id)
     db.session.commit()
     flash("Asset deleted successfully!", "success")
     return redirect(url_for("main.assets"))
@@ -411,8 +443,13 @@ def delete_asset(asset_id):
 @login_required
 def maintenance_orders():
     all_mos = MaintenanceOrder.query.all()
+    mo_dicts = [mo.to_dict() for mo in all_mos]
+    ids = [mo.id for mo in all_mos]
+    columns, values_by_id = _custom_columns_for_module("maintenance_orders", ids)
+    for mo_dict in mo_dicts:
+        mo_dict.update(values_by_id.get(mo_dict["id"], {}))
     return render_template(
-        "maintenance_orders.html", mos=[mo.to_dict() for mo in all_mos]
+        "maintenance_orders.html", mos=mo_dicts, custom_columns=columns
     )
 
 
@@ -430,6 +467,8 @@ def add_mo():
         if _process_mo_form(new_mo, request.form):
             db.session.add(new_mo)
             db.session.commit()
+            _save_custom_fields("maintenance_orders", new_mo.id, request.form)
+            db.session.commit()
             flash("Maintenance Order added successfully!", "success")
             if return_to == "asset" and new_mo.asset_id:
                 return redirect(url_for("main.asset_detail", asset_id=new_mo.asset_id))
@@ -444,6 +483,7 @@ def add_mo():
         return_to=return_to,
         asset_id=asset_id,
         preselected_asset=preselected_asset,
+        custom_fields=_build_custom_fields("maintenance_orders", None),
         **_mo_settings_context(),
     )
 
@@ -466,6 +506,7 @@ def mo_detail(mo_id):
         selected_assignees=selected_assignees,
         asset_id=asset_id,
         return_to="asset" if asset_id else None,
+        custom_fields=_build_custom_fields("maintenance_orders", mo.id),
         **_mo_settings_context(),
     )
 
@@ -481,6 +522,7 @@ def edit_mo(mo_id):
 
     if request.method == "POST":
         if _process_mo_form(mo, request.form):
+            _save_custom_fields("maintenance_orders", mo.id, request.form)
             db.session.commit()
             flash("Maintenance Order updated successfully!", "success")
             if return_to == "asset" and asset_id:
@@ -497,6 +539,7 @@ def edit_mo(mo_id):
         selected_assignees=selected_assignees,
         return_to=return_to,
         asset_id=asset_id,
+        custom_fields=_build_custom_fields("maintenance_orders", mo.id),
         **_mo_settings_context(),
     )
 
@@ -508,6 +551,7 @@ def delete_mo(mo_id):
     asset_id = mo.asset_id
     try:
         db.session.delete(mo)
+        delete_field_values("maintenance_orders", mo_id)
         db.session.commit()
         flash("Maintenance Order deleted successfully!", "success")
     except Exception as e:
@@ -524,8 +568,13 @@ def delete_mo(mo_id):
 @login_required
 def spare_parts():
     all_parts = SparePart.query.all()
+    part_dicts = [part.to_dict() for part in all_parts]
+    ids = [part.id for part in all_parts]
+    columns, values_by_id = _custom_columns_for_module("spare_parts", ids)
+    for part_dict in part_dicts:
+        part_dict.update(values_by_id.get(part_dict["id"], {}))
     return render_template(
-        "spare_parts.html", spare_parts=[part.to_dict() for part in all_parts]
+        "spare_parts.html", spare_parts=part_dicts, custom_columns=columns
     )
 
 
@@ -543,11 +592,14 @@ def add_spare_part():
         )
         db.session.add(new_part)
         db.session.commit()
+        _save_custom_fields("spare_parts", new_part.id, request.form)
+        db.session.commit()
         flash("Spare Part added successfully!", "success")
         return redirect(url_for("main.spare_parts"))
     return render_template(
         "spare_part_detail.html",
         part=None,
+        custom_fields=_build_custom_fields("spare_parts", None),
         **_spare_part_settings_context(),
     )
 
@@ -559,6 +611,7 @@ def spare_part_detail(part_id):
     return render_template(
         "spare_part_detail.html",
         part=part,
+        custom_fields=_build_custom_fields("spare_parts", part.id),
         **_spare_part_settings_context(),
     )
 
@@ -574,12 +627,14 @@ def edit_spare_part(part_id):
         part.stock_quantity = request.form["stock_quantity"]
         part.location = request.form["location"]
         part.min_quantity = request.form["min_quantity"]
+        _save_custom_fields("spare_parts", part.id, request.form)
         db.session.commit()
         flash("Spare Part updated successfully!", "success")
         return redirect(url_for("main.spare_parts"))
     return render_template(
         "spare_part_detail.html",
         part=part,
+        custom_fields=_build_custom_fields("spare_parts", part.id),
         **_spare_part_settings_context(),
     )
 
@@ -589,6 +644,7 @@ def edit_spare_part(part_id):
 def delete_spare_part(part_id):
     part = db.get_or_404(SparePart, part_id)
     db.session.delete(part)
+    delete_field_values("spare_parts", part_id)
     db.session.commit()
     flash("Spare Part deleted successfully!", "success")
     return redirect(url_for("main.spare_parts"))
@@ -601,9 +657,12 @@ def users():
     all_users = User.query.options(
         db.joinedload(User.roles), db.joinedload(User.team)
     ).all()
-    return render_template(
-        "users.html", users=[user.to_dict(include_roles=True) for user in all_users]
-    )
+    user_dicts = [user.to_dict(include_roles=True) for user in all_users]
+    ids = [user.id for user in all_users]
+    columns, values_by_id = _custom_columns_for_module("users", ids)
+    for user_dict in user_dicts:
+        user_dict.update(values_by_id.get(user_dict["id"], {}))
+    return render_template("users.html", users=user_dicts, custom_columns=columns)
 
 
 @main_bp.route("/register", methods=["GET", "POST"])
@@ -640,6 +699,8 @@ def register():
 
         db.session.add(new_user)
         db.session.commit()
+        _save_custom_fields("users", new_user.id, request.form)
+        db.session.commit()
         flash("User registered successfully!", "success")
         return redirect(url_for("main.users"))
 
@@ -649,6 +710,7 @@ def register():
         all_roles=Role.query.all(),
         all_teams=Team.query.all(),
         all_satellite_points=SatellitePoint.query.all(),
+        custom_fields=_build_custom_fields("users", None),
     )
 
 
@@ -664,6 +726,7 @@ def user_detail(user_id):
         all_teams=Team.query.all(),
         all_satellite_points=SatellitePoint.query.all(),
         is_technician=is_technician,
+        custom_fields=_build_custom_fields("users", user.id),
     )
 
 
@@ -702,6 +765,7 @@ def edit_user(user_id):
         else:
             user.satellite_point_id = None
 
+        _save_custom_fields("users", user.id, request.form)
         db.session.commit()
         flash("User updated successfully!", "success")
         return redirect(url_for("main.users"))
@@ -712,7 +776,9 @@ def edit_user(user_id):
         user=user,
         all_roles=Role.query.all(),
         all_teams=Team.query.all(),
+        all_satellite_points=SatellitePoint.query.all(),
         is_technician=is_technician,
+        custom_fields=_build_custom_fields("users", user.id),
     )
 
 
@@ -721,6 +787,7 @@ def edit_user(user_id):
 def delete_user(user_id):
     user = db.get_or_404(User, user_id)
     db.session.delete(user)
+    delete_field_values("users", user_id)
     db.session.commit()
     flash("User deleted successfully!", "success")
     return redirect(url_for("main.users"))

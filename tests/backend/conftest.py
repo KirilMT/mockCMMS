@@ -18,6 +18,7 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 from src.app import create_app  # noqa: E402
 from src.services.db_utils import (  # noqa: E402
     Asset,
+    FieldDefinition,
     MaintenanceOrder,
     Role,
     Setting,
@@ -341,6 +342,26 @@ def sample_setting(app):
 
         db.session.refresh(setting)
         return setting
+
+
+@pytest.fixture(scope="function")
+def sample_field_definition(app):
+    """Create a sample field definition for testing."""
+    with app.app_context():
+        field_def = FieldDefinition(
+            module="assets",
+            field_key="asset_code",
+            label="Asset Code",
+            field_type="text",
+            setting_category=None,
+            sort_order=0,
+            is_required=True,
+            is_active=True,
+        )
+        db.session.add(field_def)
+        db.session.commit()
+        db.session.refresh(field_def)
+        return field_def
 
 
 @pytest.fixture(scope="function")

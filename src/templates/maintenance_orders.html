@@ -19,6 +19,7 @@
     <div id="mosTable" class="page-full-height"></div>
     {# Pass data to JS via hidden script tag #}
     <script type="application/json" id="mos-data">{{ mos | tojson }}</script>
+    <script type="application/json" id="mos-custom-columns">{{ (custom_columns or []) | tojson }}</script>
     {% set settings_module = "maintenance_orders" %}
 
     {% include "components/settings_modal.html" %}

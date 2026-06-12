@@ -34,7 +34,10 @@ function escapeAttr(text) {
     .replace(/'/g, "&#39;");
 }
 
-function categoryLabel(category) {
+function categoryLabel(category, labelMap) {
+  if (labelMap && labelMap[category]) {
+    return labelMap[category];
+  }
   return String(category)
     .replace(/_/g, " ")
     .replace(/\bmo\b/gi, "MO")
@@ -54,9 +57,16 @@ function groupByCategory(settings) {
 }
 
 function renderRow(s, module) {
+  var protectedFlag = !!s.is_protected;
   var html = "<tr>";
-  html += "<td>" + escapeHtml(s.value) + "</td>";
-  html += "<td>" + escapeHtml(s.display_name) + "</td>";
+  html += "<td>" + escapeHtml(s.display_name);
+  if (protectedFlag) {
+    html +=
+      ' <span class="badge badge-light border ml-1" ' +
+      'title="System option: label and order are editable, but it cannot be ' +
+      'deleted or disabled."><i class="fas fa-lock"></i> System</span>';
+  }
+  html += "</td>";
   html += "<td>" + (parseInt(s.sort_order, 10) || 0) + "</td>";
   html +=
     '<td><span class="badge badge-' +
@@ -81,38 +91,51 @@ function renderRow(s, module) {
     (parseInt(s.sort_order, 10) || 0) +
     '" data-is-active="' +
     (s.is_active ? "true" : "false") +
+    '" data-is-protected="' +
+    (protectedFlag ? "true" : "false") +
     '"><i class="fas fa-edit"></i></button>';
-  html +=
-    '<button type="button" class="btn btn-sm btn-outline-danger" ' +
-    'data-action="delete" data-id="' +
-    escapeAttr(s.id) +
-    '" data-module="' +
-    escapeAttr(module) +
-    '" data-label="' +
-    escapeAttr(s.display_name) +
-    '"><i class="fas fa-trash"></i></button>';
+  if (!protectedFlag) {
+    html +=
+      '<button type="button" class="btn btn-sm btn-outline-danger" ' +
+      'data-action="delete" data-id="' +
+      escapeAttr(s.id) +
+      '" data-module="' +
+      escapeAttr(module) +
+      '" data-label="' +
+      escapeAttr(s.display_name) +
+      '"><i class="fas fa-trash"></i></button>';
+  }
   html += "</td></tr>";
   return html;
 }
 
-function renderCategoryCard(category, settings, module) {
+function renderCategoryCard(category, settings, module, labelMap) {
+  var label = categoryLabel(category, labelMap);
   var html = '<div class="card mb-3">';
   html +=
     '<div class="card-header bg-white d-flex justify-content-between align-items-center">';
-  html += '<h5 class="mb-0">' + escapeHtml(categoryLabel(category)) + "</h5>";
+  html += '<h5 class="mb-0">' + escapeHtml(label) + "</h5>";
   html +=
     '<button type="button" class="btn btn-sm btn-primary" data-action="add" ' +
     'data-module="' +
     escapeAttr(module) +
     '" data-category="' +
     escapeAttr(category) +
+    '" data-category-label="' +
+    escapeAttr(label) +
     '"><i class="fas fa-plus"></i> Add Value</button>';
   html += "</div>";
   html +=
     '<div class="card-body p-0"><table class="table table-sm table-hover mb-0">';
   html +=
-    "<thead><tr><th>Value</th><th>Display Name</th><th>Order</th>" +
+    "<thead><tr><th>Display Name</th><th>Order</th>" +
     '<th>Active</th><th class="text-right">Actions</th></tr></thead><tbody>';
+  if (!settings.length) {
+    html +=
+      '<tr><td colspan="4" class="text-muted text-center py-3">' +
+      "No options yet — click <strong>Add Value</strong> to create one." +
+      "</td></tr>";
+  }
   for (var i = 0; i < settings.length; i++) {
     html += renderRow(settings[i], module);
   }
@@ -137,21 +160,44 @@ function orderedCategories(grouped, order) {
   return result.concat(rest);
 }
 
-function renderModuleHtml(settings, module, order) {
-  if (!settings.length) {
+function renderModuleHtml(settings, module, order, labelMap) {
+  var grouped = groupByCategory(settings);
+  // Only render the module's authoritative categories (fixed + current custom
+  // select fields). Values whose category is not in this list are orphans left
+  // behind by a deleted field and must not surface as a ghost card.
+  var cats = [];
+  var seen = {};
+  (order || []).forEach(function (c) {
+    if (c && !seen[c]) {
+      cats.push(c);
+      seen[c] = true;
+    }
+  });
+  if (!cats.length) {
     return (
       '<div class="alert alert-info mb-0">' +
       "No settings configured for this module yet." +
       "</div>"
     );
   }
-  var grouped = groupByCategory(settings);
-  var cats = orderedCategories(grouped, order || []);
   var html = "";
   for (var i = 0; i < cats.length; i++) {
-    html += renderCategoryCard(cats[i], grouped[cats[i]], module);
+    html += renderCategoryCard(
+      cats[i],
+      grouped[cats[i]] || [],
+      module,
+      labelMap,
+    );
   }
   return html;
+}
+
+function parseCategoryLabels(container) {
+  try {
+    return JSON.parse(container.getAttribute("data-category-labels") || "{}");
+  } catch (e) {
+    return {};
+  }
 }
 
 function loadModule(container) {
@@ -159,13 +205,14 @@ function loadModule(container) {
   var order = (container.getAttribute("data-categories") || "")
     .split(",")
     .filter(Boolean);
+  var labelMap = parseCategoryLabels(container);
   return fetch(API_BASE + "?module=" + encodeURIComponent(module))
     .then(function (response) {
       if (!response.ok) throw new Error("Failed to load settings");
       return response.json();
     })
     .then(function (settings) {
-      container.innerHTML = renderModuleHtml(settings, module, order);
+      container.innerHTML = renderModuleHtml(settings, module, order, labelMap);
     })
     .catch(function () {
       container.innerHTML =
@@ -191,16 +238,21 @@ function _setValue(id, value) {
   if (el) el.value = value;
 }
 
-function openAddForm(module, category) {
+function openAddForm(module, category, label) {
   _setValue("settingId", "");
   _setValue("settingModule", module);
   _setValue("settingCategory", category);
   _setValue("settingDisplayName", "");
   _setValue("settingSortOrder", "0");
   var active = document.getElementById("settingIsActive");
-  if (active) active.checked = true;
+  if (active) {
+    active.checked = true;
+    active.disabled = false;
+  }
   var title = document.getElementById("settingFormModalTitle");
-  if (title) title.textContent = "Add " + categoryLabel(category) + " Value";
+  if (title) {
+    title.textContent = "Add " + (label || categoryLabel(category)) + " Value";
+  }
   toggleModal("show");
 }
 
@@ -211,7 +263,12 @@ function openEditForm(data) {
   _setValue("settingDisplayName", data.displayName);
   _setValue("settingSortOrder", String(data.sortOrder));
   var active = document.getElementById("settingIsActive");
-  if (active) active.checked = data.isActive;
+  if (active) {
+    active.checked = data.isActive;
+    // Protected (system) options must stay active; the backend rejects
+    // deactivation, so disable the toggle to reflect that in the UI.
+    active.disabled = !!data.isProtected;
+  }
   var title = document.getElementById("settingFormModalTitle");
   if (title)
     title.textContent = "Edit " + categoryLabel(data.category) + " Value";
@@ -309,6 +366,7 @@ function handleAction(event) {
     openAddForm(
       button.getAttribute("data-module"),
       button.getAttribute("data-category"),
+      button.getAttribute("data-category-label"),
     );
   } else if (action === "edit") {
     openEditForm({
@@ -319,6 +377,7 @@ function handleAction(event) {
       displayName: button.getAttribute("data-display-name"),
       sortOrder: parseInt(button.getAttribute("data-sort-order"), 10) || 0,
       isActive: button.getAttribute("data-is-active") === "true",
+      isProtected: button.getAttribute("data-is-protected") === "true",
     });
   } else if (action === "delete") {
     deleteSetting(
@@ -353,6 +412,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderRow: renderRow,
     renderCategoryCard: renderCategoryCard,
     renderModuleHtml: renderModuleHtml,
+    parseCategoryLabels: parseCategoryLabels,
     loadModule: loadModule,
     loadAllModules: loadAllModules,
     openAddForm: openAddForm,

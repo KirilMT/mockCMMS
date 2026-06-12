@@ -59,6 +59,53 @@ class TestGetSettings:
             assert len(data) == 2
 
 
+class TestGetSettingCategories:
+    """Tests for GET /api/v1/settings/categories."""
+
+    def test_returns_fixed_categories(self, client, app):
+        """A module's fixed dropdown categories are returned."""
+        with app.app_context():
+            response = client.get("/api/v1/settings/categories?module=assets")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert "asset_type" in data["categories"]
+            assert "cost_center" in data["categories"]
+
+    def test_includes_custom_select_category(self, client, app):
+        """A custom select field's auto-created category is included."""
+        from src.services.db_utils import FieldDefinition
+
+        with app.app_context():
+            db.session.add(
+                FieldDefinition(
+                    module="assets",
+                    field_key="service_region",
+                    label="Service Region",
+                    field_type="select",
+                    setting_category="assets__service_region",
+                    is_system=False,
+                )
+            )
+            db.session.commit()
+            response = client.get("/api/v1/settings/categories?module=assets")
+            assert response.status_code == 200
+            data = response.get_json()
+            assert "assets__service_region" in data["categories"]
+            assert data["labels"]["assets__service_region"] == "Service Region"
+
+    def test_requires_module(self, client, app):
+        """A missing module query parameter is rejected."""
+        with app.app_context():
+            response = client.get("/api/v1/settings/categories")
+            assert response.status_code == 400
+
+    def test_rejects_invalid_module(self, client, app):
+        """An unknown module is rejected."""
+        with app.app_context():
+            response = client.get("/api/v1/settings/categories?module=nope")
+            assert response.status_code == 400
+
+
 class TestGetSetting:
     """Tests for GET /api/v1/settings/<id>."""
 
@@ -417,6 +464,70 @@ class TestSettingsErrorPaths:
             ):
                 response = client.delete(f"/api/v1/settings/{sample_setting.id}")
                 assert response.status_code == 500
+
+
+class TestProtectedSettings:
+    """Guards for managed-enum options flagged ``is_protected``."""
+
+    def _make_protected(self):
+        """Create and persist a protected setting, returning its id."""
+        setting = Setting(
+            category="report_type",
+            value="shift_report",
+            display_name="Shift Production Report",
+            module="reporting",
+            sort_order=0,
+            is_active=True,
+            is_protected=True,
+        )
+        db.session.add(setting)
+        db.session.commit()
+        return setting.id
+
+    def test_to_dict_exposes_is_protected(self, client, app, logged_in_user):
+        """The serialised setting carries the ``is_protected`` flag."""
+        with app.app_context():
+            setting_id = self._make_protected()
+            response = client.get(f"/api/v1/settings/{setting_id}")
+            assert response.status_code == 200
+            assert response.get_json()["is_protected"] is True
+
+    def test_delete_protected_setting_forbidden(self, client, app, logged_in_user):
+        """A protected option cannot be deleted (403) and remains present."""
+        with app.app_context():
+            setting_id = self._make_protected()
+            response = client.delete(f"/api/v1/settings/{setting_id}")
+            assert response.status_code == 403
+            assert "cannot be deleted" in response.get_json()["error"]
+            assert db.session.get(Setting, setting_id) is not None
+
+    def test_deactivate_protected_setting_forbidden(self, client, app, logged_in_user):
+        """A protected option cannot be deactivated (403) and stays active."""
+        with app.app_context():
+            setting_id = self._make_protected()
+            response = client.put(
+                f"/api/v1/settings/{setting_id}",
+                data=json.dumps({"is_active": False}),
+                content_type="application/json",
+            )
+            assert response.status_code == 403
+            assert "cannot be disabled" in response.get_json()["error"]
+            assert db.session.get(Setting, setting_id).is_active is True
+
+    def test_rename_protected_setting_allowed(self, client, app, logged_in_user):
+        """A protected option's label and order remain editable."""
+        with app.app_context():
+            setting_id = self._make_protected()
+            response = client.put(
+                f"/api/v1/settings/{setting_id}",
+                data=json.dumps({"display_name": "Shift Output", "sort_order": 5}),
+                content_type="application/json",
+            )
+            assert response.status_code == 200
+            data = response.get_json()
+            assert data["display_name"] == "Shift Output"
+            assert data["sort_order"] == 5
+            assert data["is_active"] is True
 
 
 class TestSettingsDrivenPages:

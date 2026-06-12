@@ -373,6 +373,11 @@ class Setting(db.Model):  # type: ignore
     sort_order = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
     module = Column(String(50), nullable=False)
+    # Protected options back a fixed enum the backend branches on (for example a
+    # report type or a planning status). Their machine ``value`` and active state
+    # are guarded: the option cannot be deleted or deactivated and its value is
+    # immutable, but its ``display_name`` and ``sort_order`` stay editable.
+    is_protected = Column(Boolean, default=False)
 
     __table_args__ = (
         db.UniqueConstraint("category", "value", name="uq_setting_category_value"),
@@ -388,6 +393,90 @@ class Setting(db.Model):  # type: ignore
             "sort_order": self.sort_order,
             "is_active": self.is_active,
             "module": self.module,
+            "is_protected": self.is_protected,
+        }
+
+
+class FieldDefinition(db.Model):  # type: ignore
+    """Metadata describing an input field on a module form."""
+
+    # pylint: disable=too-few-public-methods
+
+    id = Column(Integer, primary_key=True)
+    module = Column(String(50), nullable=False)
+    field_key = Column(String(100), nullable=False)
+    label = Column(String(255), nullable=False)
+    field_type = Column(String(50), nullable=False)
+    setting_category = Column(String(100), nullable=True)
+    sort_order = Column(Integer, default=0)
+    is_required = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
+    # System fields back hardcoded template inputs (real model columns). Custom
+    # fields are user-added and stored as EAV rows in ``FieldValue``.
+    is_system = Column(Boolean, default=False)
+    # Conditional visibility: this field is only shown when the field named by
+    # ``depends_on`` (a sibling field_key in the same module) currently equals
+    # ``depends_on_value``. Both are NULL for unconditional fields.
+    depends_on = Column(String(100), nullable=True)
+    depends_on_value = Column(String(255), nullable=True)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "module", "field_key", name="uq_field_definition_module_key"
+        ),
+    )
+
+    def to_dict(self):
+        """Serialize FieldDefinition to dictionary."""
+        return {
+            "id": self.id,
+            "module": self.module,
+            "field_key": self.field_key,
+            "label": self.label,
+            "field_type": self.field_type,
+            "setting_category": self.setting_category,
+            "sort_order": self.sort_order,
+            "is_required": self.is_required,
+            "is_active": self.is_active,
+            "is_system": self.is_system,
+            "depends_on": self.depends_on,
+            "depends_on_value": self.depends_on_value,
+        }
+
+
+class FieldValue(db.Model):  # type: ignore
+    """EAV storage for user-defined (custom) field values per record.
+
+    Built-in fields persist to their own model columns; custom fields declared
+    via :class:`FieldDefinition` store their per-record values here, keyed by
+    ``entity_type`` (the field's module) + ``entity_id`` + ``field_key``.
+    """
+
+    # pylint: disable=too-few-public-methods
+
+    id = Column(Integer, primary_key=True)
+    entity_type = Column(String(50), nullable=False)
+    entity_id = Column(Integer, nullable=False)
+    field_key = Column(String(100), nullable=False)
+    value = Column(Text, nullable=True)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "entity_type",
+            "entity_id",
+            "field_key",
+            name="uq_field_value_entity_key",
+        ),
+    )
+
+    def to_dict(self):
+        """Serialize FieldValue to dictionary."""
+        return {
+            "id": self.id,
+            "entity_type": self.entity_type,
+            "entity_id": self.entity_id,
+            "field_key": self.field_key,
+            "value": self.value,
         }
 
 

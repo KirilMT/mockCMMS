@@ -1,5 +1,6 @@
 {% extends "/base.html" %}
 
+{% from "macros.html" import custom_fields_section %}
 {% block title %}Planning - Mock CMMS{% endblock %}
 {% block content %}
     <div class="container-fluid">
@@ -33,7 +34,7 @@
                               method="POST"
                               action="{{ url_for('planning.create_schedule') }}">
                             <div class="form-row">
-                                <div class="form-group col-md-4">
+                                <div class="form-group col-md-3">
                                     <label for="scheduleName">Schedule Name</label>
                                     <input type="text"
                                            class="form-control"
@@ -42,7 +43,7 @@
                                            placeholder="e.g., Weekend Plan - Nov 2025"
                                            required />
                                 </div>
-                                <div class="form-group col-md-3">
+                                <div class="form-group col-md-2">
                                     <label for="startDate">Start Date</label>
                                     <input type="date"
                                            class="form-control"
@@ -50,7 +51,7 @@
                                            name="start_date"
                                            required />
                                 </div>
-                                <div class="form-group col-md-3">
+                                <div class="form-group col-md-2">
                                     <label for="endDate">End Date</label>
                                     <input type="date"
                                            class="form-control"
@@ -58,12 +59,21 @@
                                            name="end_date"
                                            required />
                                 </div>
-                                <div class="form-group col-md-2 d-flex align-items-end">
+                                <div class="form-group col-md-2">
+                                    <label for="planningStatus">Status</label>
+                                    <select class="form-control" id="planningStatus" name="planning_status">
+                                        {% for status in planning_statuses %}
+                                            <option value="{{ status.value }}">{{ status.label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="form-group col-md-3 d-flex align-items-end">
                                     <button type="submit" class="btn btn-primary btn-block">
                                         <i class="fas fa-calendar-plus"></i> Create
                                     </button>
                                 </div>
                             </div>
+                            {{ custom_fields_section(custom_fields) }}
                         </form>
                     </div>
                 </div>
@@ -74,9 +84,7 @@
             <div class="col-12">
                 <div class="card">
                     <div class="card-header bg-secondary text-white">
-                        <h5 class="mb-0">
-                            <i class="fas fa-calendar-alt"></i> Schedules
-                        </h5>
+                        <h5 class="mb-0"><i class="fas fa-calendar-alt"></i> Schedules</h5>
                     </div>
                     <div class="card-body">
                         {% if schedules %}
@@ -88,6 +96,9 @@
                                             <th>Period</th>
                                             <th>Status</th>
                                             <th>Tasks</th>
+                                            {% for col in custom_columns %}
+                                                <th>{{ col.label }}</th>
+                                            {% endfor %}
                                             <th>Created</th>
                                             <th>Actions</th>
                                         </tr>
@@ -118,6 +129,9 @@
                                                 <td>
                                                     <span class="badge badge-info">{{ schedule.planning_tasks|length }} tasks</span>
                                                 </td>
+                                                {% for col in custom_columns %}
+                                                    <td>{{ custom_values.get(schedule.id, {}).get(col.key, '') }}</td>
+                                                {% endfor %}
                                                 <td>
                                                     {{ schedule.created_at.strftime("%Y-%m-%d %H:%M") if
                                                     schedule.created_at else 'N/A' }}
@@ -126,6 +140,10 @@
                                                     <a href="{{ url_for('planning.view_schedule', schedule_id=schedule.id) }}"
                                                        class="btn btn-sm btn-primary">
                                                         <i class="fas fa-eye"></i> View
+                                                    </a>
+                                                    <a href="{{ url_for('planning.edit_schedule', schedule_id=schedule.id) }}"
+                                                       class="btn btn-sm btn-outline-secondary">
+                                                        <i class="fas fa-edit"></i> Edit
                                                     </a>
                                                 </td>
                                             </tr>

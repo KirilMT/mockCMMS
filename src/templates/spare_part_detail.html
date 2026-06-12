@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% from "macros.html" import page_header %}
+{% from "macros.html" import page_header, custom_fields_section %}
 {% block title %}
     {% if part %}
         Edit Spare Part
@@ -84,6 +84,7 @@
                     </div>
                 </div>
             </div>
+            {{ custom_fields_section(custom_fields) }}
         </form>
         <!-- Form actions: required note above, then buttons -->
         <div class="form-actions">

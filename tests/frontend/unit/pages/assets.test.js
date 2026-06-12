@@ -8,6 +8,7 @@ global.initAdvancedTable = jest.fn();
 const {
   renderAssetId,
   getAssetsColumns,
+  getCustomColumns,
   initAssetsTable,
 } = require("../../../../src/static/js/pages/assets");
 
@@ -50,6 +51,40 @@ describe("Assets Page - Render Functions", () => {
     test("handles large ID values", () => {
       const result = renderAssetId(999999, { id: 999999 });
       expect(result).toBe('<a href="/assets/999999">999999</a>');
+    });
+  });
+
+  describe("getCustomColumns", () => {
+    test("returns [] when the element is missing", () => {
+      document.body.innerHTML = "";
+      expect(getCustomColumns("assets-custom-columns")).toEqual([]);
+    });
+
+    test("returns [] for invalid JSON", () => {
+      document.body.innerHTML =
+        '<div id="assets-custom-columns">not json</div>';
+      expect(getCustomColumns("assets-custom-columns")).toEqual([]);
+    });
+
+    test("maps custom column metadata to text columns", () => {
+      document.body.innerHTML =
+        '<div id="assets-custom-columns">[{"key":"region","label":"Region"}]</div>';
+      expect(getCustomColumns("assets-custom-columns")).toEqual([
+        { key: "region", label: "Region", type: "text" },
+      ]);
+    });
+
+    test("appends custom columns to the table init", () => {
+      document.body.innerHTML =
+        '<div id="assets-data">[{"id":1}]</div>' +
+        '<div id="assets-custom-columns">[{"key":"region","label":"Region"}]</div>';
+      initAssetsTable();
+      const cols = global.initAdvancedTable.mock.calls[0][2];
+      expect(cols[cols.length - 1]).toEqual({
+        key: "region",
+        label: "Region",
+        type: "text",
+      });
     });
   });
 

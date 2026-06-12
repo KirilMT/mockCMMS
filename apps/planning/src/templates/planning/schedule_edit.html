@@ -1,0 +1,72 @@
+{% extends "/base.html" %}
+
+{% from "macros.html" import custom_fields_section %}
+{% block title %}Edit {{ schedule.name }} - Planning{% endblock %}
+{% block content %}
+    <div class="container-fluid">
+        <div class="row mb-4">
+            <div class="col-12 d-flex justify-content-between align-items-center">
+                <h1 class="h2">Edit Schedule</h1>
+                <a href="{{ url_for('planning.view_schedule', schedule_id=schedule.id) }}"
+                   class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Back to Schedule
+                </a>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
+                        <form method="POST"
+                              action="{{ url_for('planning.edit_schedule', schedule_id=schedule.id) }}">
+                            <div class="form-row">
+                                <div class="form-group col-md-4">
+                                    <label for="scheduleName">Schedule Name</label>
+                                    <input type="text"
+                                           class="form-control"
+                                           id="scheduleName"
+                                           name="name"
+                                           value="{{ schedule.name }}"
+                                           required />
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label for="startDate">Start Date</label>
+                                    <input type="date"
+                                           class="form-control"
+                                           id="startDate"
+                                           name="start_date"
+                                           value="{{ schedule.start_date.strftime('%Y-%m-%d') }}"
+                                           required />
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <label for="endDate">End Date</label>
+                                    <input type="date"
+                                           class="form-control"
+                                           id="endDate"
+                                           name="end_date"
+                                           value="{{ schedule.end_date.strftime('%Y-%m-%d') }}"
+                                           required />
+                                </div>
+                                <div class="form-group col-md-2">
+                                    <label for="planningStatus">Status</label>
+                                    <select class="form-control" id="planningStatus" name="planning_status">
+                                        {% for status in planning_statuses %}
+                                            <option value="{{ status.value }}"
+                                                    {% if schedule.planning_status == status.value %}selected{% endif %}>
+                                                {{ status.label }}
+                                            </option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                            </div>
+                            {{ custom_fields_section(custom_fields) }}
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-save"></i> Update Schedule
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

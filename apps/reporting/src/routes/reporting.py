@@ -25,11 +25,196 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", 
 from apps.reporting.src import models as report_models  # noqa: E402
 from apps.reporting.src.services import data_aggregator as da_service  # noqa: E402
 from apps.reporting.src.services import report_generator as rg_service  # noqa: E402
+from src.services.custom_fields_service import (  # noqa: E402
+    build_custom_fields,
+    custom_columns_for_module,
+    save_custom_fields,
+)
 from src.services.db_utils import Team, db  # noqa: E402
+from src.services.field_values_service import delete_field_values  # noqa: E402
+from src.services.settings_service import get_settings_for_category  # noqa: E402
 from src.services.shift_utils import get_shift_teams  # noqa: E402
 
 from .shift_report import shift_bp  # noqa: E402
 from .weekend_report import weekend_bp  # noqa: E402
+
+# Fallbacks used when the managed reporting enums have not been seeded yet. These
+# mirror the protected options in core seeding and the backend branches/JS that
+# depend on these exact machine values.
+_REPORT_TYPE_FALLBACK = (
+    ("shift_report", "Shift Production Report"),
+    ("weekend_report", "Weekend Task Report"),
+)
+_SHIFT_FALLBACK = (
+    ("Early", "Early (06:00 - 18:00)"),
+    ("Night", "Night (18:00 - 06:00)"),
+)
+_WEEKEND_SHIFT_FALLBACK = (
+    ("Night", "Night (18:00 - 06:00)"),
+    ("Early", "Early (06:00 - 18:00)"),
+)
+
+
+# Report types with bespoke, code-driven pipelines (aggregation, detail
+# template, section editing, export). Every other report type is treated as a
+# generic, custom-field-driven report. This is the single source of truth used
+# by the generate/detail/export dispatch.
+BUILTIN_REPORT_TYPES = frozenset({"shift_report", "weekend_report"})
+
+
+def _is_custom_report_type(report_type):
+    """Return True for a user-defined (non-built-in) report type."""
+    return bool(report_type) and report_type not in BUILTIN_REPORT_TYPES
+
+
+def _report_type_label(report_type):
+    """Return the managed display label for a report type value.
+
+    Falls back to a humanised version of the value when the option has not been seeded
+    (defensive; managed options are normally present).
+    """
+    for setting in get_settings_for_category("report_type"):
+        if setting.value == report_type:
+            return setting.display_name
+    return (report_type or "Report").replace("_", " ").title()
+
+
+def _relevant_custom_field(item, report_type):
+    """Return True when a custom field applies to ``report_type``.
+
+    Unconditional fields always apply; conditional fields apply only when they
+    depend on ``report_type`` equalling this report's type.
+    """
+    field = item["field"]
+    if not field.depends_on:
+        return True
+    return field.depends_on == "report_type" and field.depends_on_value == report_type
+
+
+def _custom_report_fields(report_id, report_type, include_empty=True):
+    """Return the custom-field items relevant to a custom report.
+
+    Args:
+        report_id: report whose stored values to load (``None`` for a blank set).
+        report_type: the report's type, used to filter conditional fields.
+        include_empty: when False, drop fields that have no stored value.
+    """
+    items = [
+        item
+        for item in build_custom_fields("reporting", report_id)
+        if _relevant_custom_field(item, report_type)
+    ]
+    if include_empty:
+        return items
+    return [item for item in items if item.get("display") not in (None, "")]
+
+
+def _managed_options(category, fallback):
+    """Return active options for a managed reporting enum as ``{value,label}``.
+
+    Falls back to the protected defaults when the category has not been seeded so the
+    Generate Report form always renders its required options.
+    """
+    options = [
+        {"value": s.value, "label": s.display_name}
+        for s in get_settings_for_category(category)
+    ]
+    if not options:
+        options = [{"value": value, "label": label} for value, label in fallback]
+    return options
+
+
+def _report_form_options():
+    """Build the managed dropdown options for the Generate Report form."""
+    return {
+        "report_types": _managed_options("report_type", _REPORT_TYPE_FALLBACK),
+        "shift_names": _managed_options("shift_name", _SHIFT_FALLBACK),
+        "weekend_shifts": _managed_options("weekend_shift", _WEEKEND_SHIFT_FALLBACK),
+    }
+
+
+def _create_custom_report(report_type):
+    """Persist a generic, custom-field-driven report and redirect to the list.
+
+    Custom report types have no bespoke aggregation: their substance is the
+    custom fields the user defined under that type. The submitted Title (or a
+    generated fallback) and an optional Team form the header metadata; the
+    custom-field values are stored via the shared EAV pipeline.
+    """
+    type_label = _report_type_label(report_type)
+
+    title = (request.form.get("title") or "").strip()
+    if not title:
+        title = f"{type_label} - {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
+
+    team_id = request.form.get("team_id") or None
+    team_name = None
+    if team_id:
+        team = Team.query.get(team_id)
+        team_name = team.name if team else None
+
+    report_info = {
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "team_id": team_id,
+        "team_name": team_name,
+        "type_label": type_label,
+    }
+    data = {
+        "report_type": report_type,
+        "report_info": report_info,
+        "is_custom": True,
+    }
+    parameters = {"report_type": report_type, "team_id": team_id}
+
+    new_report = report_models.Report(
+        title=title,
+        report_type=report_type,
+        parameters=parameters,
+        data=data,
+        file_path=None,
+        generated_by=session.get("user_id"),
+    )
+    db.session.add(new_report)
+    db.session.flush()
+    save_custom_fields("reporting", new_report.id, request.form)
+    db.session.commit()
+
+    flash("Report generated successfully!", "success")
+    return redirect(url_for("reporting.index"))
+
+
+def _resolve_generated_by_name(report):
+    """Return the username that generated a report, or a safe placeholder."""
+    if not report.generated_by:
+        return "System"
+    from src.services.db_utils import User
+
+    try:
+        user = User.query.filter_by(id=report.generated_by).first()
+        return user.username if user else "Unknown"
+    except Exception:  # pragma: no cover - defensive
+        return "Unknown"
+
+
+def _render_custom_report_detail(report):
+    """Render the read/edit view for a generic, custom-field-driven report."""
+    report.generated_by_name = _resolve_generated_by_name(report)
+    data = report.data or {}
+    report_info = data.get("report_info") or {}
+
+    custom_fields = _custom_report_fields(report.id, report.report_type)
+    teams = Team.query.order_by(Team.name).all()
+
+    return render_template(
+        "generic_report_detail.html",
+        report=report,
+        data=data,
+        report_info=report_info,
+        type_label=_report_type_label(report.report_type),
+        custom_fields=custom_fields,
+        teams=teams,
+    )
+
 
 reporting_bp = Blueprint(
     "reporting",
@@ -271,11 +456,20 @@ def index():
         # Serialize to plain dicts so tojson works in the template
         teams = [{"id": t.id, "name": t.name} for t in teams_orm]
 
+        custom_columns, custom_values = custom_columns_for_module(
+            "reporting", [r.id for r in reporting_records]
+        )
+        for item in reporting_items:
+            item.update(custom_values.get(item.get("id"), {}))
+
         return render_template(
             "reporting.html",
             reporting_items=reporting_items,
             user_data=user_data,
             teams=teams,
+            custom_fields=build_custom_fields("reporting", None),
+            custom_columns=custom_columns,
+            **_report_form_options(),
         )
     except Exception as e:
         current_app.logger.error(
@@ -287,6 +481,9 @@ def index():
             reporting_items=[],
             user_data={},
             teams=[],
+            custom_fields=[],
+            custom_columns=[],
+            **_report_form_options(),
         )
 
 
@@ -310,6 +507,11 @@ def generate_report():
         if not report_type:
             flash("Report Type is required.", "danger")
             return redirect(url_for("reporting.index"))
+
+        # User-defined report types are form/custom-field driven: skip the
+        # built-in shift/weekend aggregation pipelines entirely.
+        if _is_custom_report_type(report_type):
+            return _create_custom_report(report_type)
 
         # New Feature: Handover Inputs (Process as list based on newlines)
         handover_from_raw = request.form.get("handover_from_previous", "")
@@ -487,12 +689,18 @@ def generate_report():
             generated_by=session.get("user_id"),
         )
         db.session.add(new_report)
+        db.session.flush()
+        save_custom_fields("reporting", new_report.id, request.form)
         db.session.commit()
 
         flash("Report generated successfully!", "success")
         return redirect(url_for("reporting.index"))
 
-    return render_template("report_generate.html")
+    return render_template(
+        "report_generate.html",
+        custom_fields=build_custom_fields("reporting", None),
+        **_report_form_options(),
+    )
 
 
 @reporting_bp.route("/<int:report_id>")
@@ -501,6 +709,10 @@ def report_detail(report_id):
     from src.services.db_utils import Asset, MaintenanceOrder, SparePart, User
 
     report = report_models.Report.query.get_or_404(report_id)
+
+    # User-defined report types render through the generic, custom-field view.
+    if _is_custom_report_type(report.report_type):
+        return _render_custom_report_detail(report)
 
     # Resolve generated_by ID to name
     report.generated_by_name = "System"
@@ -994,6 +1206,7 @@ def report_detail(report_id):
         report_data_json=_safe_json_for_template(data),
         report_meta_json=_safe_json_for_template(report.to_dict() if report else {}),
         report_mo_json=_safe_json_for_template(mo_data_map),
+        custom_fields=build_custom_fields("reporting", report.id),
     )
 
 
@@ -1335,6 +1548,7 @@ def delete_report(report_id):
         if report.file_path and os.path.exists(report.file_path):
             os.remove(report.file_path)
 
+        delete_field_values("reporting", report_id)
         db.session.delete(report)
         db.session.commit()
         flash("Report deleted.", "success")
@@ -1343,6 +1557,45 @@ def delete_report(report_id):
         flash(f"Error deleting report: {e}", "danger")
 
     return redirect(url_for("reporting.index"))
+
+
+@reporting_bp.route("/<int:report_id>/update-custom", methods=["POST"])
+@login_required
+def update_custom_report(report_id):
+    """Save edits to a generic, custom-field-driven report.
+
+    Updates the title and team metadata and re-persists the custom-field values. Only
+    applies to user-defined report types; built-in reports use their own section-based
+    update endpoint.
+    """
+    report = report_models.Report.query.get_or_404(report_id)
+    if not _is_custom_report_type(report.report_type):
+        flash("This report type cannot be edited here.", "danger")
+        return redirect(url_for("reporting.report_detail", report_id=report_id))
+
+    title = (request.form.get("title") or "").strip()
+    if title:
+        report.title = title
+
+    data = report.data or {}
+    report_info = data.get("report_info") or {}
+    team_id = request.form.get("team_id") or None
+    report_info["team_id"] = team_id
+    report_info["team_name"] = None
+    if team_id:
+        team = Team.query.get(team_id)
+        report_info["team_name"] = team.name if team else None
+    data["report_info"] = report_info
+    report.data = data
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    flag_modified(report, "data")
+    save_custom_fields("reporting", report.id, request.form)
+    db.session.commit()
+
+    flash("Report updated successfully!", "success")
+    return redirect(url_for("reporting.report_detail", report_id=report_id))
 
 
 @reporting_bp.route("/<int:report_id>/export/<fmt>")
@@ -1374,6 +1627,17 @@ def export_report(report_id, fmt):
     # Ensure report_type is in data for proper format detection
     if "report_type" not in data:
         data["report_type"] = report.report_type
+
+    # Custom report types export their (refreshed) custom-field values; the
+    # generic generator renders them as a label/value table.
+    if _is_custom_report_type(report.report_type):
+        data["custom_fields"] = [
+            {"label": item["field"].label, "value": item.get("display") or ""}
+            for item in _custom_report_fields(
+                report.id, report.report_type, include_empty=False
+            )
+        ]
+        data["type_label"] = _report_type_label(report.report_type)
 
     # CRITICAL: Dynamically refresh data from database before export
     # This matches what report_detail does for UI display

@@ -37,13 +37,35 @@ function getAssetsColumns() {
 }
 
 /**
+ * Read user-defined custom columns from the page (if any).
+ * @param {string} elementId - DOM id of the JSON script tag
+ * @returns {Array} Column configuration array for custom fields
+ */
+function getCustomColumns(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return [];
+  let cols;
+  try {
+    cols = JSON.parse(el.textContent);
+  } catch (e) {
+    return [];
+  }
+  return (cols || []).map(function (c) {
+    return { key: c.key, label: c.label, type: "text" };
+  });
+}
+
+/**
  * Initialize Assets table
  */
 function initAssetsTable() {
   const assetsDataElement = document.getElementById("assets-data");
   if (assetsDataElement) {
     const assetsData = JSON.parse(assetsDataElement.textContent);
-    initAdvancedTable("assetsTable", assetsData, getAssetsColumns(), 0);
+    const columns = getAssetsColumns().concat(
+      getCustomColumns("assets-custom-columns"),
+    );
+    initAdvancedTable("assetsTable", assetsData, columns, 0);
   }
 }
 
@@ -57,6 +79,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     renderAssetId,
     getAssetsColumns,
+    getCustomColumns,
     initAssetsTable,
   };
 }

@@ -10,6 +10,80 @@
         </div>
     </div>
 {% endmacro %}
+{% macro custom_field_input(field, value, options) %}
+    {% set input_name = 'cf_' ~ field.field_key %}
+    <div class="form-group"
+         {% if field.depends_on %}data-depends-on="{{ field.depends_on }}" data-depends-value="{{ field.depends_on_value }}" style="display: none"{% endif %}>
+        <label for="{{ input_name }}"
+               {% if field.is_required %}class="required-field"{% endif %}>
+            {{ field.label }}
+        </label>
+        {% if field.field_type == 'textarea' %}
+            <textarea class="form-control"
+                      id="{{ input_name }}"
+                      name="{{ input_name }}"
+                      rows="3"
+                      {% if field.is_required %}required{% endif %}>{{ value or '' }}</textarea>
+        {% elif field.field_type in ['select', 'reference'] %}
+            <select class="form-control"
+                    id="{{ input_name }}"
+                    name="{{ input_name }}"
+                    {% if field.is_required %}required{% endif %}>
+                <option value="">
+                    Select
+                    {% if not field.is_required %}(optional){% endif %}
+                </option>
+                {% for opt in options %}
+                    <option value="{{ opt.value }}"
+                            {% if value == opt.value %}selected{% endif %}>{{ opt.display_name }}</option>
+                {% endfor %}
+            </select>
+        {% elif field.field_type == 'checkbox' %}
+            <div class="form-check">
+                <input type="checkbox"
+                       class="form-check-input"
+                       id="{{ input_name }}"
+                       name="{{ input_name }}"
+                       value="true"
+                       {% if value == 'true' %}checked{% endif %}>
+                <label class="form-check-label" for="{{ input_name }}">{{ field.label }}</label>
+            </div>
+        {% else %}
+            {% set input_type = 'number' if field.field_type == 'number' else ('date' if field.field_type == 'date' else 'text') %}
+            <input type="{{ input_type }}"
+                   class="form-control"
+                   id="{{ input_name }}"
+                   name="{{ input_name }}"
+                   value="{{ value or '' }}"
+                   {% if field.is_required %}required{% endif %}>
+        {% endif %}
+    </div>
+{% endmacro %}
+{% macro custom_fields_section(custom_fields, title='Additional Information') %}
+    {% if custom_fields %}
+        <div class="custom-fields-section mt-3">
+            <h5 class="text-muted">{{ title }}</h5>
+            <div class="row">
+                {% for item in custom_fields %}
+                    <div class="col-md-6">
+                        {{ custom_field_input(item.field, item.value, item.options) }}
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+{% endmacro %}
+{% macro custom_fields_display(custom_fields) %}
+    {% if custom_fields %}
+        {% for item in custom_fields %}
+            {% if item.display %}
+                <div class="custom-field-display">
+                    <strong>{{ item.field.label }}:</strong> {{ item.display }}
+                </div>
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+{% endmacro %}
 {% macro modal(id, title, body_content=None, confirm_btn_id='confirmBtn', confirm_btn_text='Confirm', confirm_btn_class='btn-primary') %}
     <div class="modal fade"
          id="{{ id }}"

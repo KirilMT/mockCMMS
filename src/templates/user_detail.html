@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% from "macros.html" import page_header %}
+{% from "macros.html" import page_header, custom_fields_section %}
 {% block title %}
     {% if user %}
         Edit User: {{ user.username }}
@@ -96,6 +96,7 @@
                                 user.is_active %}checked{% endif %}>
                                 <label class="form-check-label" for="is_active">Is Active</label>
                             </div>
+                            {{ custom_fields_section(custom_fields) }}
                         </form>
                         <div class="mt-3">
                             <button type="submit" class="btn btn-primary" form="user-form">

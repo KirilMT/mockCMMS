@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 
+{% from "macros.html" import custom_fields_display %}
 {% block title %}
     Weekend Report - {{
     data.report_info.date if data.report_info else 'N/A' }} - {{
@@ -53,6 +54,18 @@
                 </div>
             </div>
         </div>
+        {% if custom_fields | selectattr('display') | list %}
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="text-muted">Additional Information</h5>
+                            {{ custom_fields_display(custom_fields) }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endif %}
         <div class="report-container" id="report-content">
             <!-- Editable Header -->
             <div class="text-center mb-4">
@@ -619,7 +632,9 @@
                                 <label class="form-label">Team Name</label>
                                 <select class="form-select" id="edit-header-team">
                                     <option value="">Select Team...</option>
-                                    {% for team in teams %}<option value="{{ team }}">{{ team }}</option>{% endfor %}
+                                    {% for team in teams %}
+                                        <option value="{{ team }}">{{ team }}</option>
+                                    {% endfor %}
                                 </select>
                             </div>
                             <input type="hidden" id="edit-header-color" />
@@ -657,7 +672,9 @@
                                         id="edit-task-asset"
                                         data-placeholder="Select Asset or type custom...">
                                     <option value="">Select Asset...</option>
-                                    {% for asset in assets %}<option value="{{ asset }}">{{ asset }}</option>{% endfor %}
+                                    {% for asset in assets %}
+                                        <option value="{{ asset }}">{{ asset }}</option>
+                                    {% endfor %}
                                 </select>
                             </div>
                             <div class="mb-3">

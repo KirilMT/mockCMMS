@@ -76,6 +76,10 @@ def test_view_schedule_passes_config(app):
                     patch("apps.planning.src.routes.planning.MaintenanceOrder"),
                     patch("apps.planning.src.routes.planning.TaskManager"),
                     patch("apps.planning.src.routes.planning." "LineConditionManager"),
+                    patch(
+                        "apps.planning.src.routes.planning.build_custom_fields",
+                        return_value=[],
+                    ),
                     patch("apps.planning.src.routes.planning.g") as mock_g,
                 ):
                     mock_schedule = MagicMock()

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% from "macros.html" import page_header %}
+{% from "macros.html" import page_header, custom_fields_section %}
 {% block title %}
     {% if asset %}
         Edit Asset: {{ asset.name }}
@@ -88,6 +88,7 @@
                     </div>
                 </div>
             </div>
+            {{ custom_fields_section(custom_fields) }}
         </form>
         <!-- Close form here to avoid nesting -->
         <!-- Form actions: required note above, then buttons -->

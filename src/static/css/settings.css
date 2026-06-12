@@ -23,6 +23,24 @@
   font-size: 0.92rem;
 }
 
+/* "Dropdown Options" is a child of "Fields": indent it further and add a
+   subtle tree connector so the parent/child relationship reads at a glance. */
+.settings-nav .nav-link.settings-sublink.settings-subchild {
+  padding-left: 46px;
+  font-size: 0.86rem;
+  position: relative;
+}
+
+.settings-nav .nav-link.settings-sublink.settings-subchild::before {
+  content: "";
+  position: absolute;
+  left: 34px;
+  top: 50%;
+  width: 6px;
+  height: 1px;
+  background-color: #adb5bd;
+}
+
 .settings-nav .nav-link.settings-sublink .badge {
   font-size: 0.65rem;
   vertical-align: middle;

@@ -21,6 +21,7 @@
     <script type="application/json" id="spare-parts-data">
   {{ spare_parts | tojson }}
     </script>
+    <script type="application/json" id="spare-parts-custom-columns">{{ (custom_columns or []) | tojson }}</script>
     {% set settings_module = "spare_parts" %}
 
     {% include "components/settings_modal.html" %}

@@ -96,11 +96,28 @@ function getUsersColumns() {
 /**
  * Initialize Users table
  */
+function getCustomColumns(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return [];
+  let cols;
+  try {
+    cols = JSON.parse(el.textContent);
+  } catch (e) {
+    return [];
+  }
+  return (cols || []).map(function (c) {
+    return { key: c.key, label: c.label, type: "text" };
+  });
+}
+
 function initUsersTable() {
   const usersDataElement = document.getElementById("users-data");
   if (usersDataElement) {
     const usersData = JSON.parse(usersDataElement.textContent);
-    initAdvancedTable("usersTable", usersData, getUsersColumns(), 0);
+    const columns = getUsersColumns().concat(
+      getCustomColumns("users-custom-columns"),
+    );
+    initAdvancedTable("usersTable", usersData, columns, 0);
   }
 }
 
@@ -117,6 +134,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderTeam,
     renderAvailability,
     getUsersColumns,
+    getCustomColumns,
     initUsersTable,
   };
 }

@@ -57,7 +57,18 @@ from apps.planning.src.services.planning_models import PlanningTask, Schedule
 from apps.planning.src.services.security import InputValidator
 
 # Import planning-specific modules
+from src.services.custom_fields_service import (
+    build_custom_fields,
+    custom_columns_for_module,
+    save_custom_fields,
+)
 from src.services.db_utils import MaintenanceOrder, Role, Team, User, db
+from src.services.settings_service import get_settings_for_category
+
+# Fallback lifecycle values used when the managed ``planning_status`` enum has
+# not been seeded yet. These mirror the protected options in core seeding and
+# the backend branches that depend on them.
+_PLANNING_STATUS_FALLBACK = ("Draft", "Planned", "Published", "Locked")
 
 # Define the new unified blueprint with absolute paths for templates and static files
 # This ensures the blueprint works correctly when registered in mockCMMS
@@ -128,6 +139,47 @@ def update_session_timestamp(session_id):
         current_app.logger.info(f"Session timestamp updated: {session_id}")
 
 
+def _planning_status_options():
+    """Return active planning-status options as ``{value, label}`` dicts.
+
+    Reads the managed ``planning_status`` enum so labels/ordering configured in
+    Settings flow into the schedule forms. Falls back to the protected lifecycle
+    values when the enum has not been seeded.
+    """
+    options = [
+        {"value": s.value, "label": s.display_name}
+        for s in get_settings_for_category("planning_status")
+    ]
+    if not options:
+        options = [{"value": v, "label": v} for v in _PLANNING_STATUS_FALLBACK]
+    return options
+
+
+def _valid_planning_statuses():
+    """Return the set of accepted planning-status machine values."""
+    return {opt["value"] for opt in _planning_status_options()} | set(
+        _PLANNING_STATUS_FALLBACK
+    )
+
+
+def _schedules_index_context(schedules, active_schedule):
+    """Build shared template context (incl.
+
+    custom fields) for the index page.
+    """
+    columns, values_by_id = custom_columns_for_module(
+        "planning", [s.id for s in schedules]
+    )
+    return {
+        "schedules": schedules,
+        "active_schedule": active_schedule,
+        "custom_fields": build_custom_fields("planning", None),
+        "custom_columns": columns,
+        "custom_values": values_by_id,
+        "planning_statuses": _planning_status_options(),
+    }
+
+
 @planning_bp.route("/")
 def index_route():
     """Main entry point for the planning - shows planning dashboard."""
@@ -141,7 +193,7 @@ def index_route():
         active_schedule = schedules[0]
 
     return render_template(
-        "planning/index.html", schedules=schedules, active_schedule=active_schedule
+        "planning/index.html", **_schedules_index_context(schedules, active_schedule)
     )
 
 
@@ -1082,7 +1134,8 @@ def planning_index():
             active_schedule = schedules[0]
 
         return render_template(
-            "planning/index.html", schedules=schedules, active_schedule=active_schedule
+            "planning/index.html",
+            **_schedules_index_context(schedules, active_schedule),
         )
     except Exception as e:
         current_app.logger.error(f"Planning index error: {e}", exc_info=True)
@@ -1110,12 +1163,23 @@ def create_schedule():
         if end_date <= start_date:
             return jsonify({"error": "End date must be after start date"}), 400
 
+        # A new schedule defaults to "Draft"; the create form may override it.
+        valid_statuses = _valid_planning_statuses()
+        planning_status = request.form.get("planning_status") or "Draft"
+        if planning_status not in valid_statuses:
+            planning_status = "Draft"
+
         # Create schedule
         schedule = Schedule(
-            name=name, start_date=start_date, end_date=end_date, planning_status="Draft"
+            name=name,
+            start_date=start_date,
+            end_date=end_date,
+            planning_status=planning_status,
         )
 
         db.session.add(schedule)
+        db.session.flush()
+        save_custom_fields("planning", schedule.id, request.form)
         db.session.commit()
 
         return redirect(url_for("planning.view_schedule", schedule_id=schedule.id))
@@ -1124,6 +1188,52 @@ def create_schedule():
         db.session.rollback()
         current_app.logger.error(f"Error creating schedule: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+@planning_bp.route("/schedules/<int:schedule_id>/edit", methods=["GET", "POST"])
+def edit_schedule(schedule_id):
+    """Edit a planning schedule's details and custom fields."""
+    schedule = db.get_or_404(Schedule, schedule_id)
+
+    if request.method == "POST":
+        try:
+            name = request.form.get("name")
+            start_date_str = request.form.get("start_date")
+            end_date_str = request.form.get("end_date")
+
+            if not all([name, start_date_str, end_date_str]):
+                return jsonify({"error": "All fields are required"}), 400
+
+            from datetime import datetime
+
+            start_date = datetime.strptime(start_date_str, "%Y-%m-%d")
+            end_date = datetime.strptime(end_date_str, "%Y-%m-%d")
+
+            if end_date <= start_date:
+                return jsonify({"error": "End date must be after start date"}), 400
+
+            schedule.name = name
+            schedule.start_date = start_date
+            schedule.end_date = end_date
+            status = request.form.get("planning_status")
+            if status:
+                schedule.planning_status = status
+
+            save_custom_fields("planning", schedule.id, request.form)
+            db.session.commit()
+
+            return redirect(url_for("planning.view_schedule", schedule_id=schedule.id))
+        except Exception as e:
+            db.session.rollback()
+            current_app.logger.error(f"Error editing schedule: {e}")
+            return jsonify({"error": str(e)}), 500
+
+    return render_template(
+        "planning/schedule_edit.html",
+        schedule=schedule,
+        custom_fields=build_custom_fields("planning", schedule.id),
+        planning_statuses=_planning_status_options(),
+    )
 
 
 @planning_bp.route("/schedules/<int:schedule_id>")
@@ -1210,6 +1320,7 @@ def view_schedule(schedule_id):
             task_data=task_data,
             planning_tasks_json=planning_tasks_json,
             shift_config=shift_config,
+            custom_fields=build_custom_fields("planning", schedule_id),
         )
     except Exception as e:
         current_app.logger.error(f"Error viewing schedule: {e}")
