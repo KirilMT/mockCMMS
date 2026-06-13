@@ -281,8 +281,7 @@
     shiftSelect.addEventListener("change", updateDerivedTeam);
 
     // Toggle parameters based on report type. Inputs inside a hidden block are
-    // disabled so a hidden "required" control (e.g. Team) never blocks submit —
-    // important for custom report types, which show neither built-in block.
+    // disabled so a hidden "required" control (e.g. Team) never blocks submit.
     function setBlock(block, enabled) {
       if (!block) return;
       block.style.display = enabled ? "block" : "none";

@@ -639,78 +639,10 @@ _DEFAULT_FIELD_DEFINITIONS = [
             ("planning_status", "Status", "select", "planning_status", 3, False),
         ],
     },
-    {
-        # Report record fields shown on the reporting "Generate Report" form.
-        # ``report_type`` is a fixed enum the backend branches on; the shift_*
-        # and weekend_* fields are shown conditionally based on it. ``team_id``
-        # is a linked (reference) field pointing at the Team table.
-        "module": "reporting",
-        "fields": [
-            ("title", "Title", "text", None, 0, False),
-            ("report_type", "Report Type", "select", "report_type", 1, True),
-            ("team_id", "Team", "reference", "teams", 2, False),
-            (
-                "shift_date",
-                "Shift Date",
-                "date",
-                None,
-                3,
-                False,
-                "report_type",
-                "shift_report",
-            ),
-            (
-                "shift_name",
-                "Shift (Shift Report)",
-                "select",
-                "shift_name",
-                4,
-                False,
-                "report_type",
-                "shift_report",
-            ),
-            (
-                "handover_from_previous",
-                "Handover from Previous Shift",
-                "textarea",
-                None,
-                5,
-                False,
-                "report_type",
-                "shift_report",
-            ),
-            (
-                "handover_to_next",
-                "Handover to Next Shift",
-                "textarea",
-                None,
-                6,
-                False,
-                "report_type",
-                "shift_report",
-            ),
-            (
-                "weekend_date",
-                "Weekend Date",
-                "date",
-                None,
-                7,
-                False,
-                "report_type",
-                "weekend_report",
-            ),
-            (
-                "weekend_shift",
-                "Shift (Weekend Report)",
-                "select",
-                "weekend_shift",
-                8,
-                False,
-                "report_type",
-                "weekend_report",
-            ),
-        ],
-    },
+    # NOTE: The reporting module intentionally seeds NO field definitions. Report
+    # types are code-driven (shift/weekend), and their generate forms are coded
+    # templates rather than FieldDefinition-rendered. Admins may still add their
+    # own custom reporting columns via Settings -> Fields (custom field manager).
 ]
 
 

@@ -116,18 +116,26 @@ class TestDBSeeding:
             _create_field_definitions(logger)
             assert FieldDefinition.query.count() == count_after_first
 
-    def test_create_field_definitions_seeds_planning_and_reporting(self, app):
-        """Built-in planning and reporting fields are seeded as system fields."""
+    def test_create_field_definitions_seeds_planning_fields(self, app):
+        """Built-in planning fields are seeded as system fields."""
         with app.app_context():
             _create_field_definitions(MagicMock())
-            for module, expected_keys in (
-                ("planning", {"name", "start_date", "end_date", "planning_status"}),
-                ("reporting", {"title", "report_type"}),
-            ):
-                rows = FieldDefinition.query.filter_by(module=module).all()
-                assert rows, f"no field definitions seeded for {module}"
-                assert all(row.is_system for row in rows)
-                assert expected_keys.issubset({row.field_key for row in rows})
+            rows = FieldDefinition.query.filter_by(module="planning").all()
+            assert rows, "no field definitions seeded for planning"
+            assert all(row.is_system for row in rows)
+            expected_keys = {"name", "start_date", "end_date", "planning_status"}
+            assert expected_keys.issubset({row.field_key for row in rows})
+
+    def test_create_field_definitions_seeds_no_reporting_fields(self, app):
+        """Reporting is code-driven: it seeds no FieldDefinition artifacts.
+
+        Report generate forms are coded templates, not FieldDefinition-rendered,
+        so the reporting module must not mirror them as pseudo custom fields.
+        """
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            rows = FieldDefinition.query.filter_by(module="reporting").all()
+            assert rows == []
 
     def test_ensure_field_definition_columns_is_idempotent(self, app):
         """The additive-column migration is safe to run when columns exist."""
@@ -167,7 +175,6 @@ class TestDBSeeding:
                 ("users", "team_id"): "teams",
                 ("users", "satellite_point_id"): "satellite_points",
                 ("users", "roles"): "roles",
-                ("reporting", "team_id"): "teams",
             }
             for (module, key), target in expected.items():
                 row = FieldDefinition.query.filter_by(
@@ -189,8 +196,6 @@ class TestDBSeeding:
                     "order_type",
                     "Reactive",
                 ),
-                ("reporting", "shift_name"): ("report_type", "shift_report"),
-                ("reporting", "weekend_shift"): ("report_type", "weekend_report"),
             }
             for (module, key), (parent, value) in expected.items():
                 row = FieldDefinition.query.filter_by(
@@ -199,19 +204,6 @@ class TestDBSeeding:
                 assert row is not None, f"{module}.{key} not seeded"
                 assert row.depends_on == parent
                 assert row.depends_on_value == value
-
-    def test_create_field_definitions_disambiguates_reporting_shift_labels(self, app):
-        """The two reporting Shift fields get distinct, descriptive labels."""
-        with app.app_context():
-            _create_field_definitions(MagicMock())
-            shift = FieldDefinition.query.filter_by(
-                module="reporting", field_key="shift_name"
-            ).first()
-            weekend = FieldDefinition.query.filter_by(
-                module="reporting", field_key="weekend_shift"
-            ).first()
-            assert shift.label == "Shift (Shift Report)"
-            assert weekend.label == "Shift (Weekend Report)"
 
     def test_create_settings_owns_availability_under_users(self, app):
         """availability_status is seeded under the Users module."""

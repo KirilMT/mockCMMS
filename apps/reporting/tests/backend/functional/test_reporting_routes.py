@@ -34,6 +34,30 @@ def test_reporting_list_page(logged_in_client):
     assert b"Reporting" in response.data
 
 
+def test_reporting_index_excludes_legacy_types(logged_in_client):
+    """Legacy (non-coded) report types must not appear in the listing."""
+    # Seed one coded and one legacy report
+    coded = report_models.Report(
+        title="Coded",
+        report_type="shift_report",
+        format="html",
+        generated_by=1,
+    )
+    legacy = report_models.Report(
+        title="Legacy",
+        report_type="reactive_production",
+        format="html",
+        generated_by=1,
+    )
+    db.session.add_all([coded, legacy])
+    db.session.commit()
+
+    response = logged_in_client.get("/reporting/")
+    assert response.status_code == 200
+    assert b"Coded" in response.data
+    assert b"reactive_production" not in response.data
+
+
 def test_generate_report_page_get(logged_in_client):
     """Test accessing the report generation page via GET."""
     response = logged_in_client.get("/reporting/generate")
@@ -494,12 +518,27 @@ class TestReportingBackendWorkflows:
 
     def test_report_detail_routes(self, auth_client):
         """Test placeholder routes for detail/download/delete."""
+        from datetime import datetime, timezone
+
         # Mocking finding a report
         with patch("apps.reporting.src.models.Report") as MockReport:
             mock_inst = MagicMock()
             mock_inst.id = 1
-            mock_inst.data = {"key": "value"}
-            mock_inst.file_path = "dummy.json"
+            mock_inst.report_type = "shift_report"
+            mock_inst.title = "Test Shift Report"
+            mock_inst.data = {
+                "report_info": {"date": "2026-01-01", "shift": "Early"},
+                "shift_info": {"date": "2026-01-01", "shift": "Early"},
+            }
+            mock_inst.file_path = None
+            mock_inst.parameters = {"date": "2026-01-01", "shift": "Early"}
+            mock_inst.generated_by = None
+            mock_inst.generated_on = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            mock_inst.to_dict.return_value = {
+                "id": 1,
+                "title": "Test Shift Report",
+                "report_type": "shift_report",
+            }
             MockReport.query.get_or_404.return_value = mock_inst
 
             res = auth_client.get("/reporting/1")
@@ -940,210 +979,30 @@ def test_shift_report_detail_renders_mo_and_asset_links(logged_in_client, app):
 
 
 # ---------------------------------------------------------------------------
-# Custom (user-defined, form-driven) report types
+# Report types are code-driven: unknown types must be rejected, never persisted.
 # ---------------------------------------------------------------------------
 
 
-def _seed_custom_report_field(report_type="safety_audit"):
-    """Create a reporting custom field scoped to a custom report type."""
-    from src.services.db_utils import FieldDefinition
-
-    db.session.add(
-        FieldDefinition(
-            module="reporting",
-            field_key="audit_notes",
-            label="Audit Notes",
-            field_type="text",
-            is_system=False,
-            is_active=True,
-            depends_on="report_type",
-            depends_on_value=report_type,
-        )
-    )
-    db.session.commit()
-
-
-def test_is_custom_report_type_classifies_values(app):
-    """Built-ins are not custom; anything else is."""
-    from apps.reporting.src.routes.reporting import _is_custom_report_type
-
-    assert _is_custom_report_type("safety_audit") is True
-    assert _is_custom_report_type("shift_report") is False
-    assert _is_custom_report_type("weekend_report") is False
-    assert _is_custom_report_type("") is False
-
-
-def test_report_type_label_falls_back_to_humanised(app):
-    """An unseeded report type label is humanised from its value."""
-    from apps.reporting.src.routes.reporting import _report_type_label
-
-    with app.app_context():
-        assert _report_type_label("safety_audit") == "Safety Audit"
-
-
-def test_generate_custom_report_creates_record(logged_in_client, app):
-    """A custom report type stores a record plus its custom-field values."""
-    with app.app_context():
-        _seed_custom_report_field()
-
+def test_generate_rejects_unknown_report_type(logged_in_client, app):
+    """An unknown (non-coded) report type is rejected and never stored."""
     response = logged_in_client.post(
         "/reporting/generate",
-        data={
-            "report_type": "safety_audit",
-            "title": "Q3 Audit",
-            "cf_audit_notes": "All good",
-        },
+        data={"report_type": "safety_audit", "title": "Should not persist"},
         follow_redirects=True,
     )
     assert response.status_code == 200
-
-    with app.app_context():
-        from src.services.field_values_service import get_field_values
-
-        report = report_models.Report.query.filter_by(
-            report_type="safety_audit"
-        ).first()
-        assert report is not None
-        assert report.title == "Q3 Audit"
-        assert report.data.get("is_custom") is True
-        values = get_field_values("reporting", report.id)
-        assert values.get("audit_notes") == "All good"
-
-
-def test_generate_custom_report_without_title_uses_fallback(logged_in_client, app):
-    """A custom report with no title gets a generated label-based title."""
-    with app.app_context():
-        _seed_custom_report_field()
-
-    logged_in_client.post(
-        "/reporting/generate",
-        data={"report_type": "safety_audit", "cf_audit_notes": "x"},
-        follow_redirects=True,
-    )
+    assert b"This report type is not available" in response.data
 
     with app.app_context():
         report = report_models.Report.query.filter_by(
             report_type="safety_audit"
         ).first()
-        assert report.title.startswith("Safety Audit")
+        assert report is None
 
 
-def test_custom_report_detail_renders_generic_view(logged_in_client, app):
-    """The custom report detail shows its fields via the generic template."""
-    with app.app_context():
-        _seed_custom_report_field()
-        report = report_models.Report(
-            title="Audit One",
-            report_type="safety_audit",
-            parameters={"report_type": "safety_audit"},
-            data={"report_type": "safety_audit", "is_custom": True},
-            generated_by=1,
-        )
-        db.session.add(report)
-        db.session.flush()
-        from src.services.field_values_service import set_field_values
-
-        set_field_values("reporting", report.id, {"audit_notes": "Inspection done"})
-        db.session.commit()
-        report_id = report.id
-
-    response = logged_in_client.get(f"/reporting/{report_id}")
-    assert response.status_code == 200
-    html = response.data.decode("utf-8")
-    assert "Audit One" in html
-    assert "Audit Notes" in html
-    assert "Inspection done" in html
-
-
-def test_update_custom_report_saves_changes(logged_in_client, app):
-    """Editing a custom report updates its title and custom-field values."""
-    with app.app_context():
-        _seed_custom_report_field()
-        report = report_models.Report(
-            title="Before",
-            report_type="safety_audit",
-            parameters={"report_type": "safety_audit"},
-            data={"report_type": "safety_audit", "is_custom": True},
-            generated_by=1,
-        )
-        db.session.add(report)
-        db.session.commit()
-        report_id = report.id
-
-    response = logged_in_client.post(
-        f"/reporting/{report_id}/update-custom",
-        data={"title": "After", "cf_audit_notes": "Updated note"},
-        follow_redirects=True,
-    )
-    assert response.status_code == 200
-
-    with app.app_context():
-        from src.services.field_values_service import get_field_values
-
-        report = report_models.Report.query.get(report_id)
-        assert report.title == "After"
-        assert get_field_values("reporting", report_id).get("audit_notes") == (
-            "Updated note"
-        )
-
-
-def test_update_custom_report_rejects_builtin(logged_in_client, app):
-    """The custom update endpoint refuses built-in report types."""
-    with app.app_context():
-        report = report_models.Report(
-            title="Shift", report_type="shift_report", data={}, generated_by=1
-        )
-        db.session.add(report)
-        db.session.commit()
-        report_id = report.id
-
-    response = logged_in_client.post(
-        f"/reporting/{report_id}/update-custom",
-        data={"title": "Hacked"},
-        follow_redirects=True,
-    )
-    assert response.status_code == 200
-
-    with app.app_context():
-        report = report_models.Report.query.get(report_id)
-        assert report.title == "Shift"
-
-
-def test_export_custom_report_markdown(logged_in_client, app):
-    """Exporting a custom report renders its fields as a markdown table."""
-    with app.app_context():
-        _seed_custom_report_field()
-        report = report_models.Report(
-            title="Audit Export",
-            report_type="safety_audit",
-            parameters={"report_type": "safety_audit"},
-            data={"report_type": "safety_audit", "is_custom": True},
-            generated_by=1,
-        )
-        db.session.add(report)
-        db.session.flush()
-        from src.services.field_values_service import set_field_values
-
-        set_field_values("reporting", report.id, {"audit_notes": "Export note"})
-        db.session.commit()
-        report_id = report.id
-
-    response = logged_in_client.get(f"/reporting/{report_id}/export/markdown")
-    assert response.status_code == 200
-    body = response.data.decode("utf-8")
-    assert "Audit Notes" in body
-    assert "Export note" in body
-
-    text_response = logged_in_client.get(f"/reporting/{report_id}/export/txt")
-    assert text_response.status_code == 200
-    text_body = text_response.data.decode("utf-8")
-    assert "Audit Notes" in text_body
-    assert "Export note" in text_body
-
-
-def test_report_type_label_uses_managed_display_name(app):
-    """A seeded report type resolves to its managed display name."""
-    from apps.reporting.src.routes.reporting import _report_type_label
+def test_report_form_options_exclude_admin_added_report_types(app):
+    """The generate form only lists coded report types, not admin-added enums."""
+    from apps.reporting.src.routes.reporting import _report_form_options
     from src.services.db_utils import Setting, db
 
     with app.app_context():
@@ -1158,115 +1017,61 @@ def test_report_type_label_uses_managed_display_name(app):
             )
         )
         db.session.commit()
-        assert _report_type_label("safety_audit") == "Safety Audit Report"
+        options = _report_form_options()
+        values = {opt["value"] for opt in options["report_types"]}
+        assert values == {"shift_report", "weekend_report"}
 
 
-def test_relevant_custom_field_unconditional_always_applies(app):
-    """A field with no dependency applies to any report type."""
-    from apps.reporting.src.routes.reporting import _relevant_custom_field
-    from src.services.db_utils import FieldDefinition
-
+def test_detail_rejects_legacy_non_coded_report_type(logged_in_client, app):
+    """A pre-existing report with a retired type redirects instead of mis-rendering."""
     with app.app_context():
-        field = FieldDefinition(
-            module="reporting",
-            field_key="generic_note",
-            label="Generic Note",
-            field_type="text",
-            is_system=False,
-            is_active=True,
-        )
-        assert _relevant_custom_field({"field": field}, "safety_audit") is True
-
-
-def test_generate_custom_report_with_team_and_exports(logged_in_client, app):
-    """A custom report stores its team and exports the team in both formats."""
-    from src.services.db_utils import Team, db
-
-    with app.app_context():
-        _seed_custom_report_field()
-        team = Team(name="Alpha Crew")
-        db.session.add(team)
-        db.session.commit()
-        team_id = team.id
-
-    logged_in_client.post(
-        "/reporting/generate",
-        data={
-            "report_type": "safety_audit",
-            "title": "Team Audit",
-            "team_id": str(team_id),
-            "cf_audit_notes": "ok",
-        },
-        follow_redirects=True,
-    )
-
-    with app.app_context():
-        report = report_models.Report.query.filter_by(
-            report_type="safety_audit"
-        ).first()
-        assert report.data["report_info"]["team_name"] == "Alpha Crew"
-        report_id = report.id
-
-    markdown = logged_in_client.get(f"/reporting/{report_id}/export/markdown")
-    assert markdown.status_code == 200
-    assert "Alpha Crew" in markdown.data.decode("utf-8")
-
-    text = logged_in_client.get(f"/reporting/{report_id}/export/txt")
-    assert text.status_code == 200
-    assert "Alpha Crew" in text.data.decode("utf-8")
-
-
-def test_update_custom_report_sets_team(logged_in_client, app):
-    """Editing a custom report resolves and stores the selected team."""
-    from src.services.db_utils import Team, db
-
-    with app.app_context():
-        _seed_custom_report_field()
-        team = Team(name="Bravo Crew")
-        db.session.add(team)
-        db.session.flush()
         report = report_models.Report(
-            title="Before",
+            title="Legacy Safety Audit",
             report_type="safety_audit",
             parameters={"report_type": "safety_audit"},
-            data={"report_type": "safety_audit", "is_custom": True, "report_info": {}},
+            data={"report_type": "safety_audit", "report_info": {}},
             generated_by=1,
         )
         db.session.add(report)
         db.session.commit()
-        team_id = team.id
         report_id = report.id
 
-    response = logged_in_client.post(
-        f"/reporting/{report_id}/update-custom",
-        data={"title": "After", "team_id": str(team_id), "cf_audit_notes": "n"},
-        follow_redirects=True,
+    response = logged_in_client.get(f"/reporting/{report_id}", follow_redirects=False)
+    assert response.status_code == 302
+
+    followed = logged_in_client.get(f"/reporting/{report_id}", follow_redirects=True)
+    assert followed.status_code == 200
+    assert b"unsupported type" in followed.data.lower()
+
+
+def test_export_rejects_legacy_non_coded_report_type(logged_in_client, app):
+    """Exporting a retired report type redirects with a warning."""
+    with app.app_context():
+        report = report_models.Report(
+            title="Legacy Export",
+            report_type="safety_audit",
+            parameters={"report_type": "safety_audit"},
+            data={"report_type": "safety_audit", "report_info": {}},
+            generated_by=1,
+        )
+        db.session.add(report)
+        db.session.commit()
+        report_id = report.id
+
+    response = logged_in_client.get(
+        f"/reporting/{report_id}/export/markdown", follow_redirects=False
     )
-    assert response.status_code == 200
+    assert response.status_code == 302
 
-    with app.app_context():
-        report = report_models.Report.query.get(report_id)
-        assert report.data["report_info"]["team_name"] == "Bravo Crew"
+    followed = logged_in_client.get(
+        f"/reporting/{report_id}/export/markdown", follow_redirects=True
+    )
+    assert followed.status_code == 200
+    assert b"cannot be exported" in followed.data.lower()
 
 
-def test_resolve_generated_by_name_variants(logged_in_client, app):
-    """The generated-by resolver handles missing, unknown, and known users."""
-    from apps.reporting.src.routes.reporting import _resolve_generated_by_name
-    from src.services.db_utils import User
+def test_coded_report_types_constant_holds_only_builtins(app):
+    """The single source of truth lists exactly the coded report types."""
+    from apps.reporting.src.routes.reporting import CODED_REPORT_TYPES
 
-    class _Report:
-        pass
-
-    with app.app_context():
-        no_user = _Report()
-        no_user.generated_by = None
-        assert _resolve_generated_by_name(no_user) == "System"
-
-        missing = _Report()
-        missing.generated_by = 10_000_000
-        assert _resolve_generated_by_name(missing) == "Unknown"
-
-        user = User.query.first()
-        known = _Report()
-        known.generated_by = user.id
-        assert _resolve_generated_by_name(known) == user.username
+    assert CODED_REPORT_TYPES == frozenset({"shift_report", "weekend_report"})

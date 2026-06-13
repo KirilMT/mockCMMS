@@ -55,58 +55,11 @@ _WEEKEND_SHIFT_FALLBACK = (
 )
 
 
-# Report types with bespoke, code-driven pipelines (aggregation, detail
-# template, section editing, export). Every other report type is treated as a
-# generic, custom-field-driven report. This is the single source of truth used
-# by the generate/detail/export dispatch.
-BUILTIN_REPORT_TYPES = frozenset({"shift_report", "weekend_report"})
-
-
-def _is_custom_report_type(report_type):
-    """Return True for a user-defined (non-built-in) report type."""
-    return bool(report_type) and report_type not in BUILTIN_REPORT_TYPES
-
-
-def _report_type_label(report_type):
-    """Return the managed display label for a report type value.
-
-    Falls back to a humanised version of the value when the option has not been seeded
-    (defensive; managed options are normally present).
-    """
-    for setting in get_settings_for_category("report_type"):
-        if setting.value == report_type:
-            return setting.display_name
-    return (report_type or "Report").replace("_", " ").title()
-
-
-def _relevant_custom_field(item, report_type):
-    """Return True when a custom field applies to ``report_type``.
-
-    Unconditional fields always apply; conditional fields apply only when they
-    depend on ``report_type`` equalling this report's type.
-    """
-    field = item["field"]
-    if not field.depends_on:
-        return True
-    return field.depends_on == "report_type" and field.depends_on_value == report_type
-
-
-def _custom_report_fields(report_id, report_type, include_empty=True):
-    """Return the custom-field items relevant to a custom report.
-
-    Args:
-        report_id: report whose stored values to load (``None`` for a blank set).
-        report_type: the report's type, used to filter conditional fields.
-        include_empty: when False, drop fields that have no stored value.
-    """
-    items = [
-        item
-        for item in build_custom_fields("reporting", report_id)
-        if _relevant_custom_field(item, report_type)
-    ]
-    if include_empty:
-        return items
-    return [item for item in items if item.get("display") not in (None, "")]
+# Report types are code-driven: each has a bespoke pipeline (aggregation,
+# detail template, section editing, export). New report types are added in code
+# (see ``apps/reporting/docs/adding_a_report_type.md``), never from the UI. This
+# is the single source of truth used by the generate/detail/export dispatch.
+CODED_REPORT_TYPES = frozenset({"shift_report", "weekend_report"})
 
 
 def _managed_options(category, fallback):
@@ -125,95 +78,28 @@ def _managed_options(category, fallback):
 
 
 def _report_form_options():
-    """Build the managed dropdown options for the Generate Report form."""
+    """Build the managed dropdown options for the Generate Report form.
+
+    ``_REPORT_TYPE_FALLBACK`` must remain a superset of ``CODED_REPORT_TYPES`` so
+    every coded type has a default label when managed settings are absent.
+    """
+    managed_labels = {
+        option["value"]: option["label"]
+        for option in _managed_options("report_type", _REPORT_TYPE_FALLBACK)
+    }
+    report_types = [
+        {
+            "value": value,
+            "label": managed_labels.get(value, default_label),
+        }
+        for value, default_label in _REPORT_TYPE_FALLBACK
+        if value in CODED_REPORT_TYPES
+    ]
     return {
-        "report_types": _managed_options("report_type", _REPORT_TYPE_FALLBACK),
+        "report_types": report_types,
         "shift_names": _managed_options("shift_name", _SHIFT_FALLBACK),
         "weekend_shifts": _managed_options("weekend_shift", _WEEKEND_SHIFT_FALLBACK),
     }
-
-
-def _create_custom_report(report_type):
-    """Persist a generic, custom-field-driven report and redirect to the list.
-
-    Custom report types have no bespoke aggregation: their substance is the
-    custom fields the user defined under that type. The submitted Title (or a
-    generated fallback) and an optional Team form the header metadata; the
-    custom-field values are stored via the shared EAV pipeline.
-    """
-    type_label = _report_type_label(report_type)
-
-    title = (request.form.get("title") or "").strip()
-    if not title:
-        title = f"{type_label} - {datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
-
-    team_id = request.form.get("team_id") or None
-    team_name = None
-    if team_id:
-        team = Team.query.get(team_id)
-        team_name = team.name if team else None
-
-    report_info = {
-        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-        "team_id": team_id,
-        "team_name": team_name,
-        "type_label": type_label,
-    }
-    data = {
-        "report_type": report_type,
-        "report_info": report_info,
-        "is_custom": True,
-    }
-    parameters = {"report_type": report_type, "team_id": team_id}
-
-    new_report = report_models.Report(
-        title=title,
-        report_type=report_type,
-        parameters=parameters,
-        data=data,
-        file_path=None,
-        generated_by=session.get("user_id"),
-    )
-    db.session.add(new_report)
-    db.session.flush()
-    save_custom_fields("reporting", new_report.id, request.form)
-    db.session.commit()
-
-    flash("Report generated successfully!", "success")
-    return redirect(url_for("reporting.index"))
-
-
-def _resolve_generated_by_name(report):
-    """Return the username that generated a report, or a safe placeholder."""
-    if not report.generated_by:
-        return "System"
-    from src.services.db_utils import User
-
-    try:
-        user = User.query.filter_by(id=report.generated_by).first()
-        return user.username if user else "Unknown"
-    except Exception:  # pragma: no cover - defensive
-        return "Unknown"
-
-
-def _render_custom_report_detail(report):
-    """Render the read/edit view for a generic, custom-field-driven report."""
-    report.generated_by_name = _resolve_generated_by_name(report)
-    data = report.data or {}
-    report_info = data.get("report_info") or {}
-
-    custom_fields = _custom_report_fields(report.id, report.report_type)
-    teams = Team.query.order_by(Team.name).all()
-
-    return render_template(
-        "generic_report_detail.html",
-        report=report,
-        data=data,
-        report_info=report_info,
-        type_label=_report_type_label(report.report_type),
-        custom_fields=custom_fields,
-        teams=teams,
-    )
 
 
 reporting_bp = Blueprint(
@@ -419,10 +305,15 @@ def index():
         # Sync legacy file-based reporting data to DB
         _sync_file_reporting_records()
 
-        # Fetch only reporting records generated by current logic (or all)
-        reporting_records = report_models.Report.query.order_by(
-            report_models.Report.generated_on.desc()
-        ).all()
+        # Only list coded (supported) report types so the index stays
+        # consistent with detail/export, which reject unknown types.
+        reporting_records = (
+            report_models.Report.query.filter(
+                report_models.Report.report_type.in_(CODED_REPORT_TYPES)
+            )
+            .order_by(report_models.Report.generated_on.desc())
+            .all()
+        )
 
         reporting_items = []
         for r in reporting_records:
@@ -508,10 +399,15 @@ def generate_report():
             flash("Report Type is required.", "danger")
             return redirect(url_for("reporting.index"))
 
-        # User-defined report types are form/custom-field driven: skip the
-        # built-in shift/weekend aggregation pipelines entirely.
-        if _is_custom_report_type(report_type):
-            return _create_custom_report(report_type)
+        # Report types are code-driven. Reject anything without a bespoke
+        # pipeline so an unknown (e.g. admin-relabelled) value can never create
+        # an empty, unrenderable report.
+        if report_type not in CODED_REPORT_TYPES:
+            flash(
+                "This report type is not available. Please contact your administrator.",
+                "danger",
+            )
+            return redirect(url_for("reporting.index"))
 
         # New Feature: Handover Inputs (Process as list based on newlines)
         handover_from_raw = request.form.get("handover_from_previous", "")
@@ -710,9 +606,12 @@ def report_detail(report_id):
 
     report = report_models.Report.query.get_or_404(report_id)
 
-    # User-defined report types render through the generic, custom-field view.
-    if _is_custom_report_type(report.report_type):
-        return _render_custom_report_detail(report)
+    if report.report_type not in CODED_REPORT_TYPES:
+        flash(
+            "This report uses an unsupported type and cannot be displayed.",
+            "warning",
+        )
+        return redirect(url_for("reporting.index"))
 
     # Resolve generated_by ID to name
     report.generated_by_name = "System"
@@ -1559,45 +1458,6 @@ def delete_report(report_id):
     return redirect(url_for("reporting.index"))
 
 
-@reporting_bp.route("/<int:report_id>/update-custom", methods=["POST"])
-@login_required
-def update_custom_report(report_id):
-    """Save edits to a generic, custom-field-driven report.
-
-    Updates the title and team metadata and re-persists the custom-field values. Only
-    applies to user-defined report types; built-in reports use their own section-based
-    update endpoint.
-    """
-    report = report_models.Report.query.get_or_404(report_id)
-    if not _is_custom_report_type(report.report_type):
-        flash("This report type cannot be edited here.", "danger")
-        return redirect(url_for("reporting.report_detail", report_id=report_id))
-
-    title = (request.form.get("title") or "").strip()
-    if title:
-        report.title = title
-
-    data = report.data or {}
-    report_info = data.get("report_info") or {}
-    team_id = request.form.get("team_id") or None
-    report_info["team_id"] = team_id
-    report_info["team_name"] = None
-    if team_id:
-        team = Team.query.get(team_id)
-        report_info["team_name"] = team.name if team else None
-    data["report_info"] = report_info
-    report.data = data
-
-    from sqlalchemy.orm.attributes import flag_modified
-
-    flag_modified(report, "data")
-    save_custom_fields("reporting", report.id, request.form)
-    db.session.commit()
-
-    flash("Report updated successfully!", "success")
-    return redirect(url_for("reporting.report_detail", report_id=report_id))
-
-
 @reporting_bp.route("/<int:report_id>/export/<fmt>")
 @login_required
 def export_report(report_id, fmt):
@@ -1607,7 +1467,14 @@ def export_report(report_id, fmt):
     """
     report = report_models.Report.query.get_or_404(report_id)
 
-    # Get valye from DB
+    if report.report_type not in CODED_REPORT_TYPES:
+        flash(
+            "This report uses an unsupported type and cannot be exported.",
+            "warning",
+        )
+        return redirect(url_for("reporting.index"))
+
+    # Get value from DB
     data = report.data
 
     # Fallback to file if DB empty
@@ -1627,17 +1494,6 @@ def export_report(report_id, fmt):
     # Ensure report_type is in data for proper format detection
     if "report_type" not in data:
         data["report_type"] = report.report_type
-
-    # Custom report types export their (refreshed) custom-field values; the
-    # generic generator renders them as a label/value table.
-    if _is_custom_report_type(report.report_type):
-        data["custom_fields"] = [
-            {"label": item["field"].label, "value": item.get("display") or ""}
-            for item in _custom_report_fields(
-                report.id, report.report_type, include_empty=False
-            )
-        ]
-        data["type_label"] = _report_type_label(report.report_type)
 
     # CRITICAL: Dynamically refresh data from database before export
     # This matches what report_detail does for UI display

@@ -41,7 +41,8 @@ class TestReportingExceptions:
                 report = MagicMock()
                 report.to_dict.return_value = {"id": 1}
                 report.generated_by = 1
-                MockReport.query.order_by.return_value.all.return_value = [report]
+                mock_qs = MockReport.query.filter.return_value
+                mock_qs.order_by.return_value.all.return_value = [report]
 
                 with patch("src.services.db_utils.User") as MockUser:
                     MockUser.query.filter_by.side_effect = Exception(
@@ -244,8 +245,8 @@ class TestReportingExceptions:
                 response = report_detail(report_id)
                 assert response is not None
 
-    def test_report_detail_generic_report_template(self, app):
-        """Test report_detail uses shift_report_detail.html for unknown types."""
+    def test_report_detail_rejects_unknown_report_type(self, app):
+        """Test report_detail redirects for legacy non-coded report types."""
         with app.app_context():
             report = report_models.Report(
                 title="Generic",
@@ -261,7 +262,8 @@ class TestReportingExceptions:
             with app.test_request_context():
                 session["user_id"] = 1
                 response = report_detail(report_id)
-                assert response is not None
+                assert response.status_code == 302
+                assert response.location.endswith("/reporting/")
 
     def test_safe_json_for_template_none_and_non_dict(self):
         assert _safe_json_for_template(None) == "{}"
