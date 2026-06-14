@@ -49,6 +49,22 @@ Write-Host "========================================" -ForegroundColor Magenta
 Write-Host "   DEVELOPMENT TOOLS SETUP" -ForegroundColor Magenta
 Write-Host "========================================`n" -ForegroundColor Magenta
 
+function Get-SetupDevCollabVsixReleaseTag {
+    <#
+    .SYNOPSIS
+        Derives the collab VSIX GitHub release tag from the collab-runtime pin in requirements-dev.txt.
+    #>
+    $reqFile = 'requirements-dev.txt'
+    if (-not (Test-Path $reqFile)) {
+        throw "requirements-dev.txt not found; cannot derive collab VSIX release tag."
+    }
+    $match = Select-String -Path $reqFile -Pattern '^\s*collab-runtime==([^\s#]+)' | Select-Object -First 1
+    if (-not $match) {
+        throw "collab-runtime pin not found in requirements-dev.txt; cannot derive VSIX release tag."
+    }
+    return "v$($match.Matches[0].Groups[1].Value.Trim())"
+}
+
 # Function to refresh environment variables without restart
 function Refresh-EnvPath {
     Write-Host "   Refreshing environment variables..." -ForegroundColor Gray
@@ -665,7 +681,7 @@ elseif ($preSupabaseFound) { $supabaseFound = $true; $supabaseVersion = $preSupa
 # above, with its 'collab.exe' covered by the dev-tools executable check - the
 # exact same handling as black/flake8/etc. There is no dedicated collab install
 # or verification step. To change the version, edit the pin in requirements-dev.txt.
-
+# VSIX tag is derived from that pin before IDE extension install (see below).
 
 # Step 4: JavaScript Development Tools
 Write-Host "`n[Dev Step 4/6] Setting up JavaScript development tools..." -ForegroundColor Yellow
@@ -1356,11 +1372,19 @@ function Invoke-SetupDevCollabLocksVsixInstall {
         Downloads collab-file-locks .vsix from KirilMT/collab GitHub Releases and installs it
         using the editor CLI resolved by Get-SetupDevEditorInstallCli (Cursor vs VS Code paths).
     #>
+    # Extension tag is $Script:CollabVsixReleaseTag (see script-level pin above).
+    if (-not $Script:CollabVsixReleaseTag) {
+        Write-Host "     - Collab VSIX release tag unavailable; skipping auto-install." -ForegroundColor Yellow
+        Write-Host "     - Manual: download .vsix from $Script:CollabVsixReleasePage" -ForegroundColor Gray
+        return
+    }
+    $collabReleaseTag = $Script:CollabVsixReleaseTag
+    $collabReleasePage = $Script:CollabVsixReleasePage
     $editorCli = Get-SetupDevEditorInstallCli
     if ($editorCli.SkipInstall) {
         Write-Host "     - $($editorCli.SkipReason)" -ForegroundColor Yellow
         Write-Host "     - Manual: download .vsix from" -ForegroundColor Gray
-        Write-Host "       https://github.com/KirilMT/collab/releases/latest" -ForegroundColor Gray
+        Write-Host "       $collabReleasePage" -ForegroundColor Gray
         Write-Host "       then: cursor --install-extension <path-to.vsix>   (Cursor)" -ForegroundColor Gray
         Write-Host "       or:  code --install-extension <path-to.vsix>     (VS Code)" -ForegroundColor Gray
         return
@@ -1368,9 +1392,9 @@ function Invoke-SetupDevCollabLocksVsixInstall {
 
     Write-Host "     - Collab extension installer: $($editorCli.DisplayLabel)" -ForegroundColor Gray
     Write-Host "       $($editorCli.Exe)" -ForegroundColor DarkGray
-    Write-Host "     - Fetching latest collab-file-locks .vsix from GitHub Releases..." -ForegroundColor Gray
+    Write-Host "     - Fetching collab-file-locks .vsix ($collabReleaseTag) from GitHub Releases..." -ForegroundColor Gray
     try {
-        $releaseUri = "https://api.github.com/repos/KirilMT/collab/releases/latest"
+        $releaseUri = "https://api.github.com/repos/KirilMT/collab/releases/tags/$collabReleaseTag"
         # GitHub API requires a User-Agent header
         $releaseInfo = Invoke-RestMethod -Uri $releaseUri `
             -Headers @{ "User-Agent" = "mockCMMS-setup-dev" } `
@@ -1402,7 +1426,7 @@ function Invoke-SetupDevCollabLocksVsixInstall {
     }
     catch {
         Write-Host "     - Could not auto-install extension (non-fatal): $_" -ForegroundColor Yellow
-        Write-Host "     - Manual install: https://github.com/KirilMT/collab/releases/latest" -ForegroundColor Gray
+        Write-Host "     - Manual install: $collabReleasePage" -ForegroundColor Gray
     }
 }
 
@@ -1471,6 +1495,18 @@ function Invoke-SetupDevJetBrainsRunConfig {
 }
 
 Write-Host "`n   Detecting IDE environment..." -ForegroundColor Yellow
+
+# Single source of truth: VSIX release tag follows collab-runtime pin in requirements-dev.txt.
+try {
+    $Script:CollabVsixReleaseTag = Get-SetupDevCollabVsixReleaseTag
+    $Script:CollabVsixReleasePage = "https://github.com/KirilMT/collab/releases/tag/$($Script:CollabVsixReleaseTag)"
+}
+catch {
+    Write-Host "     - Could not derive collab VSIX release tag: $_" -ForegroundColor Yellow
+    Write-Host "     - VSIX auto-install will be skipped; install manually from GitHub Releases." -ForegroundColor Yellow
+    $Script:CollabVsixReleaseTag = $null
+    $Script:CollabVsixReleasePage = 'https://github.com/KirilMT/collab/releases'
+}
 
 $detectedIDE = Get-SetupDevDetectedIde -RepoRoot $projectRoot
 
@@ -1587,7 +1623,7 @@ switch ($detectedIDE) {
         Write-Host "     Auto-installed above from KirilMT/collab GitHub Releases (into Cursor or VS Code," -ForegroundColor Magenta
         Write-Host "     whichever CLI setup-dev used: cursor vs code)." -ForegroundColor Magenta
         Write-Host "     If auto-install was skipped, download .vsix from:" -ForegroundColor Gray
-        Write-Host "       https://github.com/KirilMT/collab/releases/latest" -ForegroundColor Gray
+        Write-Host "       $Script:CollabVsixReleasePage" -ForegroundColor Gray
         Write-Host "     Then install: cursor --install-extension <path> (Cursor) or" -ForegroundColor Gray
         Write-Host "                  code --install-extension <path> (VS Code)." -ForegroundColor Gray
         Write-Host "     The extension auto-starts on open and shows lock status" -ForegroundColor Gray

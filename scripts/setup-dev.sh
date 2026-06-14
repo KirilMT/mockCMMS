@@ -483,12 +483,21 @@ configure_lock_strict "$SUPABASE_URL_VAL"
 # extension into VS Code / Cursor when their CLI is available, or write the
 # JetBrains run configuration. Mirrors the .ps1 IDE auto-detection on POSIX.
 say "   Detecting IDE environment..."
+collab_vsix_release_tag() {
+    local ver
+    ver="$(grep -E '^[[:space:]]*collab-runtime==' requirements-dev.txt 2>/dev/null | head -n1 \
+        | sed -E 's/^[[:space:]]*collab-runtime==([^[:space:]#]+).*/\1/')"
+    [ -n "$ver" ] || return 1
+    printf 'v%s' "$ver"
+}
 install_vsix() {
     local cli="$1" tag asset_url tmp
     command -v curl >/dev/null 2>&1 || { warn "curl not found; skipping extension install."; return; }
-    # Pin to the release matching collab-runtime in requirements-dev.txt (keep in sync)
-    # so the extension never drifts ahead of the pinned runtime.
-    tag="v0.8.1"
+    # Derive tag from collab-runtime pin in requirements-dev.txt (mirrors setup-dev.ps1).
+    tag="$(collab_vsix_release_tag)" || {
+        warn "Could not derive collab VSIX tag from requirements-dev.txt; skipping extension install."
+        return
+    }
     asset_url="$(curl -fsSL "https://api.github.com/repos/KirilMT/collab/releases/tags/${tag}" 2>/dev/null \
         | grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]+\.vsix"' | head -n1 | sed -E 's/.*"(https[^"]+)".*/\1/')"
     [ -z "$asset_url" ] && { warn "No .vsix asset found on collab ${tag}; skipping."; return; }
