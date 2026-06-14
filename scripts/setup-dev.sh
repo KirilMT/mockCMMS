@@ -370,7 +370,10 @@ fi
 # 'pre-commit install' so our hooks win (when pre-commit is absent there is simply
 # nothing to chain to).
 say "   Overlaying collab locking hooks..."
-HOOK_DIR=".git/hooks"
+# Resolve hooks dir via git so this works in a normal checkout AND a linked
+# worktree (where .git is a pointer file and ".git/hooks" does not exist).
+HOOK_DIR="$(git rev-parse --git-path hooks 2>/dev/null || echo ".git/hooks")"
+mkdir -p "$HOOK_DIR"
 for hook in pre-commit post-commit pre-push commit-msg; do
     if [ -f "scripts/hooks/$hook" ]; then
         cp "scripts/hooks/$hook" "$HOOK_DIR/$hook"

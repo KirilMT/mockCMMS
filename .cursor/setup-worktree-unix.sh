@@ -73,7 +73,15 @@ fi
 # 3) Build this worktree's own dev environment (venv, deps, hooks).
 if [ -f scripts/setup-dev.sh ]; then
   echo "Running scripts/setup-dev.sh ..."
+  # setup-dev.sh may exit non-zero on recoverable issues; do not let set -e
+  # abort the whole worktree setup (mirrors Windows ErrorActionPreference guard).
+  set +e
   bash scripts/setup-dev.sh
+  setup_dev_exit=$?
+  set -e
+  if [ "$setup_dev_exit" -ne 0 ]; then
+    echo "WARNING: scripts/setup-dev.sh exited with status $setup_dev_exit (non-fatal)"
+  fi
 else
   echo "WARNING: scripts/setup-dev.sh not found; skipping dev setup"
 fi

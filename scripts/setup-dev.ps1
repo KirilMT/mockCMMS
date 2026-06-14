@@ -773,8 +773,20 @@ else {
 
 Write-Host "`n[Dev Step 5/6] Setting up Conventional Commit template and commit-msg hook..." -ForegroundColor Yellow
 
-$gitDir = Join-Path $projectRoot ".git"
-$hookDir = Join-Path $gitDir "hooks"
+# Resolve the git hooks directory via git so this is correct in BOTH a normal
+# checkout (.git is a directory) and a linked worktree (.git is a gitdir pointer
+# file, where "$projectRoot\.git\hooks" does not exist). 'git rev-parse
+# --git-path hooks' returns the shared hooks dir in either layout.
+$hookDir = & git -C $projectRoot rev-parse --git-path hooks 2>$null | Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($hookDir)) {
+    $hookDir = Join-Path $projectRoot ".git\hooks"
+}
+elseif (-not [System.IO.Path]::IsPathRooted($hookDir)) {
+    $hookDir = Join-Path $projectRoot $hookDir
+}
+if (-not (Test-Path $hookDir)) {
+    New-Item -ItemType Directory -Path $hookDir -Force | Out-Null
+}
 $templateFile = Join-Path $projectRoot ".gitmessage"
 
 # Set commit template
@@ -1033,7 +1045,9 @@ Write-Host "   Supabase configuration saved to .env" -ForegroundColor Green
 
 # Install Collab Git Hooks
 Write-Host "`n   Installing Collab Git Hooks..." -ForegroundColor Yellow
-$hooksDir = Join-Path $projectRoot ".git\hooks"
+# Reuse the worktree-safe hooks dir resolved in Step 5 (correct for both a normal
+# checkout and a linked worktree, where .git is a pointer file).
+$hooksDir = $hookDir
 $collabHooks = Join-Path $projectRoot "scripts\hooks"
 
 foreach ($hook in @("pre-commit", "post-commit", "pre-push", "commit-msg")) {

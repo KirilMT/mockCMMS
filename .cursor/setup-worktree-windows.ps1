@@ -23,26 +23,22 @@ else {
     Write-Host "WARNING: no .env or .env.example found; skipping .env setup"
 }
 
-function Get-UsedWorktreePorts {
-    $used = [System.Collections.Generic.HashSet[int]]::new()
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        return $used
-    }
-    $paths = @(git worktree list --porcelain 2>$null | Where-Object { $_ -match '^worktree ' } | ForEach-Object { $_.Substring(9) })
-    foreach ($wtPath in $paths) {
-        $envFile = Join-Path $wtPath '.env'
+# 2) Assign a unique FLASK_RUN_PORT in 5002-5099 (best-effort; never aborts setup).
+# Main checkout uses 5000; Playwright E2E in the main tree uses 5001.
+# NOTE: emit one int per line (do NOT return a collection object -- PowerShell unrolls
+# it on return, which previously turned the result into a scalar and broke -contains).
+function Get-UsedWorktreePort {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    foreach ($line in (git worktree list --porcelain 2>$null)) {
+        if ($line -notmatch '^worktree (.+)$') { continue }
+        $envFile = Join-Path $Matches[1] '.env'
         if (-not (Test-Path $envFile)) { continue }
-        foreach ($line in Get-Content $envFile) {
-            if ($line -match '^\s*FLASK_RUN_PORT\s*=\s*(\d+)') {
-                [void]$used.Add([int]$Matches[1])
-            }
+        foreach ($l in Get-Content $envFile) {
+            if ($l -match '^\s*FLASK_RUN_PORT\s*=\s*(\d+)') { [int]$Matches[1] }
         }
     }
-    return $used
 }
 
-# 2) Pick the first free TCP port in 5002-5099.
-# Main checkout uses 5000; Playwright E2E in the main tree uses 5001.
 function Test-PortFree {
     param([int]$Port)
     $listener = $null
@@ -59,11 +55,17 @@ function Test-PortFree {
     }
 }
 
-$usedPorts = Get-UsedWorktreePorts
 $chosenPort = $null
-foreach ($p in 5002..5099) {
-    if ($usedPorts.Contains($p)) { continue }
-    if (Test-PortFree -Port $p) { $chosenPort = $p; break }
+try {
+    # @(...) forces an array so 0/1/many used ports all behave the same.
+    $usedPorts = @(Get-UsedWorktreePort)
+    foreach ($p in 5002..5099) {
+        if ($usedPorts -contains $p) { continue }
+        if (Test-PortFree -Port $p) { $chosenPort = $p; break }
+    }
+}
+catch {
+    Write-Host "WARNING: port scan failed ($($_.Exception.Message)); leaving FLASK_RUN_PORT unchanged"
 }
 
 if ($chosenPort -and (Test-Path '.env')) {
@@ -85,7 +87,12 @@ else {
 $setupDev = Join-Path (Get-Location) 'scripts\setup-dev.ps1'
 if (Test-Path $setupDev) {
     Write-Host "Running scripts\setup-dev.ps1 ..."
+    # setup-dev.ps1 manages its own error accounting and tolerates non-fatal
+    # warnings; do not let this wrapper's 'Stop' preference turn those fatal.
+    $savedPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & $setupDev
+    $ErrorActionPreference = $savedPref
 }
 else {
     Write-Host "WARNING: scripts\setup-dev.ps1 not found; skipping dev setup"
