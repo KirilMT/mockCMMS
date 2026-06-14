@@ -430,6 +430,59 @@ public `collab` package from PyPI. To change the version, edit the pin in
 
 ---
 
+## Working on Multiple Tasks in Parallel (Git Worktrees)
+
+Need to work on two (or more) things at once without one task's edits, formatting,
+tests, or dev server interfering with another? Use **Git worktrees** — each task gets
+its own working directory and branch while sharing one clone's history. Do **not** open
+the same folder twice or switch branches in a shared checkout: both share one working
+tree and will clobber each other.
+
+### The interference rule
+
+- **One working tree per task, one writer per tree.** Two tasks running
+  `format_code.py` / `validate_code.py`, editing files, or committing in the **same**
+  checkout cause silent last-writer-wins overwrites and Git index races.
+- A worktree is a **full checkout**: `AGENTS.md`, `.agents/skills/`, and `scripts/` are
+  all present in it.
+
+### Recommended: Cursor-native worktrees
+
+Cursor creates and tracks worktrees for you, and this repo pre-wires per-worktree setup
+in `.cursor/worktrees.json` (copies `.env`, assigns a **unique `FLASK_RUN_PORT`** in
+5002–5099 — reserving 5001 for Playwright E2E in the main checkout — then runs `setup-dev` to build that tree's own `.venv` and hooks):
+
+- **Agents Window:** start each agent in its own worktree — many run in parallel in one window.
+- **Editor Window:** run `/worktree <task>`; later `/apply-worktree` to bring changes back, or `/delete-worktree` to remove.
+
+### Plain Git (any editor)
+
+```powershell
+# From the main checkout — creates a sibling worktree on a new branch
+git fetch origin
+git worktree add ..\mockCMMS-wt-60 -b feat/issue-60-desc origin/main
+
+# Then, inside the new worktree, recreate the gitignored dev environment:
+#   1. Copy .env from the main checkout
+#   2. Set a unique FLASK_RUN_PORT (so it does not clash with the main 5000)
+#   3. .\scripts\setup-dev.ps1   (Windows)   |   bash scripts/setup-dev.sh (Linux/macOS)
+
+git worktree list          # see all worktrees
+git worktree remove ..\mockCMMS-wt-60   # clean up after the branch is merged
+```
+
+> **Heads-up — collab is branch-agnostic per developer.** File locks will **not** warn
+> you when you (or your agents) edit the **same file** on two branches. Before going
+> parallel, check open PRs for file overlap and sequence/stack the work if it overlaps.
+
+> **Do not nest a worktree inside the repo** — it would be double-collected by `pytest`
+> and re-scanned by the formatters/validators. Keep worktrees as siblings, outside the
+> project directory.
+
+AI agents: see Skill: `parallel-worktrees` and `AGENTS.md` → "Parallel & Concurrent Work".
+
+---
+
 ## Contribution Process
 
 ### Before contributing code

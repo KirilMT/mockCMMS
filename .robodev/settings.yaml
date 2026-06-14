@@ -49,9 +49,9 @@ ciFailureMaxRetries: 3
 # repo the required checks are: "Python Backend Tests" (which runs isort/
 # black/docformatter/prettier/ruff/flake8/mypy/bandit/pytest+coverage),
 # "Jest Unit Tests", "Playwright E2E Tests", "Validate PR Title",
-# "PR Overlap Guard", and "smoke-test". Keeping this true focuses fixes on gating checks and
-# avoids burning retries on non-gating, informational jobs (e.g. the
-# coverage-report comment job).
+# "PR Overlap Guard", and "smoke-test". Keeping this true focuses fixes on
+# gating checks and avoids burning retries on non-gating, informational jobs
+# (e.g. the coverage-report comment job).
 fixRequiredChecksOnly: true
 
 # This is NOT "how long to wait for CI". It is a debounce window that starts

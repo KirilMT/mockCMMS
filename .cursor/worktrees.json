@@ -1,0 +1,7 @@
+{
+  "setup-worktree-windows": ".cursor/setup-worktree-windows.ps1",
+  "setup-worktree-unix": "bash .cursor/setup-worktree-unix.sh",
+  "setup-worktree": [
+    "echo 'No OS-specific worktree setup matched. Manually: copy .env from the main checkout, set a unique FLASK_RUN_PORT, then run scripts/setup-dev.'"
+  ]
+}

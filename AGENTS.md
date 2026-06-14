@@ -424,6 +424,13 @@ When working with long-running background tasks, specifically the collaborative 
 - Make small, targeted edits. For large files (>1000 lines), split into modules first.
 - Never create temporary files in the project directory — use artifacts or `/tmp/`.
 
+### Parallel & Concurrent Work
+
+- **One writer per working tree.** Two tasks editing, formatting, committing, or running `validate_code.py` in the **same** checkout cause silent overwrites and Git index races. Additional chats on a tree must be read-only or serialized.
+- For **2+ simultaneous tasks**, give each its own **Git worktree** (own files, branch, `.venv`, `.env`, and `FLASK_RUN_PORT`). Use Cursor-native worktrees (Agents Window, or `/worktree` in the Editor Window) — per-worktree setup is wired in `.cursor/worktrees.json`. See Skill: `parallel-worktrees`.
+- **collab is branch-agnostic per developer:** it does **not** warn when the same author edits the same file on two branches. Check open PRs for file overlap before going parallel.
+- **Background-agent etiquette:** a parent agent must not launch a subagent that runs heavy validation or Git writes while the parent is doing the same in the same tree.
+
 ### Version Management
 
 Releases are automatically managed by **Google Release Please**. AI agents should **never** trigger releases directly, nor should they modify `CHANGELOG.md` or version tags. Release Please automatically opens a "Release PR", and the release is cut unconditionally when this PR is merged.
@@ -457,6 +464,7 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 | `bug-tracking`        | Discovering, reporting, and fixing bugs                                |
 | `roadmap-tracking`    | Planning/tracking roadmap work via GitHub Issues, Milestones, board    |
 | `new-feature`         | Scaffolding a new feature or modular app                               |
+| `parallel-worktrees`  | Running 2+ tasks at once in isolated Git worktrees (zero interference) |
 | `skills-maintenance`  | Creating, updating, or auditing skills in `.agents/skills/`            |
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
