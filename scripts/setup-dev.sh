@@ -349,39 +349,48 @@ fi
 # --- Dev Step 6/6: Pre-commit + collab hooks --------------------------------
 header "PRE-COMMIT HOOKS SETUP"
 step "[Dev Step 6/6] Setting up pre-commit hooks..."
-PRE_COMMIT=".venv/bin/pre-commit"
-[ -x "$PRE_COMMIT" ] || PRE_COMMIT="$(command -v pre-commit 2>/dev/null || true)"
-if [ -n "$PRE_COMMIT" ] && [ -x "$PRE_COMMIT" ]; then
-    printf '   Using: %s OK\n' "$("$PRE_COMMIT" --version 2>&1)"
-    say "   Installing repository hooks (framework mode)..."
-    for type in pre-commit post-commit post-checkout post-merge post-rewrite pre-push; do
-        printf '     - Installing %s hook...\n' "$type"
-        "$PRE_COMMIT" install --hook-type "$type" --overwrite >/dev/null 2>&1 || true
-    done
-    ok "Framework hooks installed OK"
-    # Note: the Windows-only 'git safe-amend' aliases (pwsh + safe-amend.ps1) are
-    # not wired here; that workflow is Windows-specific.
-else
-    warn "Pre-commit not found SKIPPED (installed via requirements-dev.txt)."
-fi
 
-# Overlay collab locking hooks on top of whatever pre-commit installed. This is the
-# single source of truth for collab hooks; it runs unconditionally and AFTER
-# 'pre-commit install' so our hooks win (when pre-commit is absent there is simply
-# nothing to chain to).
-say "   Overlaying collab locking hooks..."
-# Resolve hooks dir via git so this works in a normal checkout AND a linked
-# worktree (where .git is a pointer file and ".git/hooks" does not exist).
-HOOK_DIR="$(git rev-parse --git-path hooks 2>/dev/null || echo ".git/hooks")"
-mkdir -p "$HOOK_DIR"
-for hook in pre-commit post-commit pre-push commit-msg; do
-    if [ -f "scripts/hooks/$hook" ]; then
-        cp "scripts/hooks/$hook" "$HOOK_DIR/$hook"
-        chmod +x "$HOOK_DIR/$hook" 2>/dev/null || true
-        printf '     - Installed collab %s hook\n' "$hook"
+# Hooks live in the shared common dir and are owned by the MAIN checkout. A
+# linked worktree must NOT (re)install them: 'pre-commit install' bakes the
+# installing venv's python into the framework hooks, so doing it from a worktree
+# would repoint the shared hooks at that worktree's ephemeral venv and break
+# every checkout (including `git worktree add`) once the worktree is removed.
+if [ "$(git rev-parse --git-dir 2>/dev/null)" != "$(git rev-parse --git-common-dir 2>/dev/null)" ]; then
+    warn "Linked worktree detected - git hooks are managed by the main checkout; skipping hook installation."
+else
+    PRE_COMMIT=".venv/bin/pre-commit"
+    [ -x "$PRE_COMMIT" ] || PRE_COMMIT="$(command -v pre-commit 2>/dev/null || true)"
+    if [ -n "$PRE_COMMIT" ] && [ -x "$PRE_COMMIT" ]; then
+        printf '   Using: %s OK\n' "$("$PRE_COMMIT" --version 2>&1)"
+        say "   Installing repository hooks (framework mode)..."
+        for type in pre-commit post-commit post-checkout post-merge post-rewrite pre-push; do
+            printf '     - Installing %s hook...\n' "$type"
+            "$PRE_COMMIT" install --hook-type "$type" --overwrite >/dev/null 2>&1 || true
+        done
+        ok "Framework hooks installed OK"
+        # Note: the Windows-only 'git safe-amend' aliases (pwsh + safe-amend.ps1) are
+        # not wired here; that workflow is Windows-specific.
+    else
+        warn "Pre-commit not found SKIPPED (installed via requirements-dev.txt)."
     fi
-done
-ok "Collab hooks installed OK"
+
+    # Overlay collab locking hooks on top of whatever pre-commit installed. This is the
+    # single source of truth for collab hooks; it runs AFTER 'pre-commit install' so our
+    # hooks win (when pre-commit is absent there is simply nothing to chain to).
+    say "   Overlaying collab locking hooks..."
+    # Resolve hooks dir via git (correct for a normal checkout; worktrees are
+    # handled by the skip branch above).
+    HOOK_DIR="$(git rev-parse --git-path hooks 2>/dev/null || echo ".git/hooks")"
+    mkdir -p "$HOOK_DIR"
+    for hook in pre-commit post-commit pre-push commit-msg; do
+        if [ -f "scripts/hooks/$hook" ]; then
+            cp "scripts/hooks/$hook" "$HOOK_DIR/$hook"
+            chmod +x "$HOOK_DIR/$hook" 2>/dev/null || true
+            printf '     - Installed collab %s hook\n' "$hook"
+        fi
+    done
+    ok "Collab hooks installed OK"
+fi
 
 # ============================================================================
 # STEP 7: Supabase realtime locking config

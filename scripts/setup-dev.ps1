@@ -787,6 +787,16 @@ elseif (-not [System.IO.Path]::IsPathRooted($hookDir)) {
 if (-not (Test-Path $hookDir)) {
     New-Item -ItemType Directory -Path $hookDir -Force | Out-Null
 }
+
+# Detect a linked worktree: all worktrees share one hooks dir (the common dir),
+# and 'pre-commit install' bakes the INSTALLING venv's python path into the
+# framework hooks. Installing from a worktree would repoint the SHARED hooks at
+# that worktree's (ephemeral) venv, breaking every checkout once the worktree is
+# deleted. So hooks are owned by the main checkout only; worktrees reuse them.
+$gitDirId = & git -C $projectRoot rev-parse --git-dir 2>$null
+$gitCommonId = & git -C $projectRoot rev-parse --git-common-dir 2>$null
+$isLinkedWorktree = [bool]($gitDirId -and $gitCommonId -and ($gitDirId -ne $gitCommonId))
+
 $templateFile = Join-Path $projectRoot ".gitmessage"
 
 # Set commit template
@@ -815,12 +825,16 @@ Write-Host "[Dev Step 6/6] Setting up pre-commit hooks..." -ForegroundColor Yell
 $preCommitExe = ".\.venv\Scripts\pre-commit.exe"
 $hasPreCommit = $false
 
-if (Test-Path $preCommitExe) {
-    $hasPreCommit = $true
-}
-elseif (Get-Command pre-commit -ErrorAction SilentlyContinue) {
-    $preCommitExe = "pre-commit"
-    $hasPreCommit = $true
+# Hooks are owned by the main checkout (see $isLinkedWorktree note in Step 5);
+# never (re)install them from a worktree.
+if (-not $isLinkedWorktree) {
+    if (Test-Path $preCommitExe) {
+        $hasPreCommit = $true
+    }
+    elseif (Get-Command pre-commit -ErrorAction SilentlyContinue) {
+        $preCommitExe = "pre-commit"
+        $hasPreCommit = $true
+    }
 }
 
 if ($hasPreCommit) {
@@ -892,6 +906,11 @@ if ($hasPreCommit) {
         Write-Host "FAILED" -ForegroundColor Red
         $script:ErrorCount++
     }
+}
+elseif ($isLinkedWorktree) {
+    Write-Host "   Linked worktree detected - git hooks are shared with and managed by" -ForegroundColor Yellow
+    Write-Host "   the main checkout; skipping hook installation to avoid repointing the" -ForegroundColor Yellow
+    Write-Host "   shared hooks at this worktree's venv." -ForegroundColor Yellow
 }
 else {
     Write-Host "   Pre-commit not found " -NoNewline -ForegroundColor White
@@ -1043,23 +1062,26 @@ Write-Host "   Supabase configuration saved to .env" -ForegroundColor Green
 # watcher manually for debugging, run:
 #   .\.venv\Scripts\collab.exe daemon-start
 
-# Install Collab Git Hooks
-Write-Host "`n   Installing Collab Git Hooks..." -ForegroundColor Yellow
-# Reuse the worktree-safe hooks dir resolved in Step 5 (correct for both a normal
-# checkout and a linked worktree, where .git is a pointer file).
-$hooksDir = $hookDir
-$collabHooks = Join-Path $projectRoot "scripts\hooks"
-
-foreach ($hook in @("pre-commit", "post-commit", "pre-push", "commit-msg")) {
-    $src = Join-Path $collabHooks $hook
-    $dst = Join-Path $hooksDir $hook
-    if (Test-Path $src) {
-        Copy-Item $src $dst -Force
-        Write-Host "     - Copied $hook" -ForegroundColor Gray
-    }
+# Install Collab Git Hooks (main checkout only - worktrees share these hooks).
+if ($isLinkedWorktree) {
+    Write-Host "`n   Linked worktree - reusing the main checkout's collab git hooks." -ForegroundColor Yellow
 }
-Write-Host "   Collab Git Hooks installed " -NoNewline -ForegroundColor White
-Write-Host "OK" -ForegroundColor Green
+else {
+    Write-Host "`n   Installing Collab Git Hooks..." -ForegroundColor Yellow
+    $hooksDir = $hookDir
+    $collabHooks = Join-Path $projectRoot "scripts\hooks"
+
+    foreach ($hook in @("pre-commit", "post-commit", "pre-push", "commit-msg")) {
+        $src = Join-Path $collabHooks $hook
+        $dst = Join-Path $hooksDir $hook
+        if (Test-Path $src) {
+            Copy-Item $src $dst -Force
+            Write-Host "     - Copied $hook" -ForegroundColor Gray
+        }
+    }
+    Write-Host "   Collab Git Hooks installed " -NoNewline -ForegroundColor White
+    Write-Host "OK" -ForegroundColor Green
+}
 
 
 # IDE Auto-Detection & Configuration
