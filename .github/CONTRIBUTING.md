@@ -392,7 +392,7 @@ python scripts/validate_code.py --quick
 
 This repository uses an installed `collab` file-locking runtime to prevent merge conflicts when multiple contributors work concurrently.
 
-The runtime is pinned as `collab-runtime==0.7.0` in `requirements-dev.txt` and installed via
+The runtime is pinned as `collab-runtime==0.8.1` in `requirements-dev.txt` and installed via
 the dev setup script (`setup-dev.ps1` on Windows, `setup-dev.sh` on Linux/macOS) or
 `pip install -r requirements-dev.txt`. **Never** install the unrelated
 public `collab` package from PyPI. To change the version, edit the pin in
@@ -584,4 +584,4 @@ how small the task. Use the format:
 This helps provide context for future readers and keeps the TODO relevant and
 actionable as the project evolves.
 
-_Updated June 9, 2026_
+_Updated June 14, 2026_

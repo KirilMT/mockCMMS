@@ -52,7 +52,7 @@ psutil==5.9.8
 
 # Collab file-locking runtime + CLI. Canonical PyPI name is 'collab-runtime';
 # never install the bare 'collab' name (unrelated PyPI project, ships no CLI).
-collab-runtime==0.7.0
+collab-runtime==0.8.1
 
 # HTML/Template Linting
 djlint==1.39.0

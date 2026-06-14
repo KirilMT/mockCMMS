@@ -26,7 +26,7 @@ This repository uses an installed **collab** file-locking runtime to prevent mer
 
 ### Runtime install
 
-`collab-runtime==0.7.0` is pinned in `requirements-dev.txt` and installed by the
+`collab-runtime==0.8.1` is pinned in `requirements-dev.txt` and installed by the
 dev setup script (`scripts/setup-dev.ps1` on Windows, `scripts/setup-dev.sh` on
 Linux/macOS) or `pip install -r requirements-dev.txt`. **Never** install the
 unrelated public `collab` package from PyPI. Verify with:
@@ -37,7 +37,7 @@ unrelated public `collab` package from PyPI. Verify with:
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('collab-runtime'))"
 ```
 
-Expected output: `collab-runtime 0.7.0` (or `0.7.0`). See README → "Collab runtime (file locking)" for full setup.
+Expected output: `collab-runtime 0.8.1` (or `0.8.1`). See README → "Collab runtime (file locking)" for full setup.
 
 ---
 
@@ -145,4 +145,4 @@ collab active --mine
 - [ ] Applied edits only when files were unlocked or already locked by the current developer
 - [ ] Did not run force-release on another developer's lock (forbidden)
 
-_Updated June 9, 2026_
+_Updated June 14, 2026_

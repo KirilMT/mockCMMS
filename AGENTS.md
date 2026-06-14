@@ -132,7 +132,7 @@ mirrors. The `.sh` scripts run fully non-interactively under CI / AI agents
 (detected via `CI` / `GITHUB_ACTIONS` / `CURSOR_AGENT`), so RoboDev and CI never
 block on prompts.
 
-**Collab file locking:** `collab-runtime==0.7.0` in `requirements-dev.txt` (installed by
+**Collab file locking:** `collab-runtime==0.8.1` in `requirements-dev.txt` (installed by
 `setup-dev.ps1` / `setup-dev.sh`). Never install the bare `collab` PyPI package — it is an
 unrelated project with no CLI. See README → "Collab runtime (file locking)" for commands,
 hooks, and verification.
@@ -461,4 +461,4 @@ Complex, multi-step workflows are documented as Skills in `.agents/skills/`:
 
 > **To use a Skill:** Read `.agents/skills/<name>/SKILL.md` before starting the workflow.
 
-_Updated June 9, 2026_
+_Updated June 14, 2026_

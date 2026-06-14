@@ -1,0 +1,52 @@
+---
+name: PR Overlap Guard
+
+"on":
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-overlap-guard:
+    name: PR Overlap Guard
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install app dependencies
+        # collab-runtime (incl. collab.pr_overlap) is pinned in
+        # requirements-dev.txt.
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Verify canonical collab-runtime is installed
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version, PackageNotFoundError
+          try:
+              v = version("collab-runtime")
+          except PackageNotFoundError:
+              raise SystemExit(
+                  "collab-runtime metadata missing — "
+                  "install requirements-dev.txt"
+              )
+          print(f"collab-runtime {v} installed")
+          PY
+
+      - name: PR Overlap Guard
+        # Server-side merge-conflict prevention: fails when this PR's changed
+        # files overlap another open PR targeting the same base. Honors
+        # GITHUB_API_URL on GHES (collab-runtime >= 0.8.1). Add this check
+        # name to branch protection after the workflow is on main.
+        run: python -m collab.pr_overlap
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

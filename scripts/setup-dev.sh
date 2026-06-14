@@ -267,6 +267,11 @@ if [ -f "requirements-dev.txt" ]; then
                 *==*)
                     pin="${entry%%;*}"
                     name="${pin%%==*}"; ver="${pin#*==}"
+                    # Strip pip extras so 'genbadge[coverage]' compares as
+                    # 'genbadge' — pip freeze never lists the extras marker, so
+                    # leaving them in produced a false "NOT installed" failure
+                    # that aborted setup before the git hooks were installed.
+                    name="${name%%\[*}"
                     name_n="$(printf '%s' "$name" | norm)"
                     ver_n="$(printf '%s' "$ver" | norm)"
                     if ! printf '%s\n' "$frozen_norm" | grep -qx "${name_n}==${ver_n}"; then
@@ -445,6 +450,35 @@ upsert_env "USE_SUPABASE" "1"
 [ -n "$SUPABASE_SERVICE_VAL" ] && upsert_env "SUPABASE_SERVICE_ROLE_KEY" "$SUPABASE_SERVICE_VAL"
 ok "Supabase configuration saved to .env"
 
+# Auto-configure LOCK_STRICT from Supabase reachability. LOCK_STRICT=1 is
+# fail-secure (block commits when the lock service is down); LOCK_STRICT=0 is
+# fail-open (allow commits when unreachable — needed in sandboxes that block
+# *.supabase.co until the egress allowlist is expanded).
+configure_lock_strict() {
+    local url="$1" strict="0" code="000"
+    if [ -z "$url" ]; then
+        warn "SUPABASE_URL is empty — cannot probe reachability; LOCK_STRICT=0 (fail-open)"
+        upsert_env "LOCK_STRICT" "$strict"
+        return
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl not found — cannot probe Supabase reachability; LOCK_STRICT=0 (fail-open). Install curl and re-run setup."
+        upsert_env "LOCK_STRICT" "$strict"
+        return
+    fi
+    code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${url%/}/auth/v1/health" 2>/dev/null || echo "000")"
+    case "$code" in
+        200|204) strict="1" ;;
+    esac
+    if [ "$strict" = "1" ]; then
+        ok "Supabase reachable (HTTP ${code}) — LOCK_STRICT=1 (fail-secure)"
+    else
+        warn "Supabase unreachable (HTTP ${code}) — LOCK_STRICT=0 (fail-open until *.supabase.co is reachable)"
+    fi
+    upsert_env "LOCK_STRICT" "$strict"
+}
+configure_lock_strict "$SUPABASE_URL_VAL"
+
 # IDE integration (best-effort, non-fatal): install the collab-file-locks
 # extension into VS Code / Cursor when their CLI is available, or write the
 # JetBrains run configuration. Mirrors the .ps1 IDE auto-detection on POSIX.
@@ -454,7 +488,7 @@ install_vsix() {
     command -v curl >/dev/null 2>&1 || { warn "curl not found; skipping extension install."; return; }
     # Pin to the release matching collab-runtime in requirements-dev.txt (keep in sync)
     # so the extension never drifts ahead of the pinned runtime.
-    tag="v0.7.0"
+    tag="v0.8.1"
     asset_url="$(curl -fsSL "https://api.github.com/repos/KirilMT/collab/releases/tags/${tag}" 2>/dev/null \
         | grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]+\.vsix"' | head -n1 | sed -E 's/.*"(https[^"]+)".*/\1/')"
     [ -z "$asset_url" ] && { warn "No .vsix asset found on collab ${tag}; skipping."; return; }

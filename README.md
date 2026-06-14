@@ -116,8 +116,8 @@ This script automates the installation of:
 `flake8`. It is pinned in `requirements-dev.txt` and installed by
 `pip install -r requirements-dev.txt` (and therefore by the dev setup scripts —
 `setup-dev.ps1` on Windows, `setup-dev.sh` on Linux/macOS — which run that
-install). The current pin is `collab-runtime==0.7.0`
-(matches the [KirilMT/collab `v0.7.0` release](https://github.com/KirilMT/collab/releases/tag/v0.7.0),
+install). The current pin is `collab-runtime==0.8.1`
+(matches the [KirilMT/collab `v0.8.1` release](https://github.com/KirilMT/collab/releases/tag/v0.8.1),
 which also ships the VS Code extension `.vsix`). **To change the version, edit
 the pin in `requirements-dev.txt`** — there are no environment-variable
 overrides and no editable/local-repo install path.
@@ -126,6 +126,11 @@ The dev setup scripts do **not** install collab from any other source. After the
 requirements install they clear any conflicting public `collab` PyPI package,
 **verify** the runtime via `importlib.metadata.version('collab-runtime')` +
 `collab --help`, and install the collab extension `.vsix`.
+
+**PR Overlap Guard (server-side):** `.github/workflows/pr-overlap-guard.yml` runs
+`python -m collab.pr_overlap` on every PR (GHES-compatible in `collab-runtime`
+≥ 0.8.1). After this workflow is on `main`, add the **PR Overlap Guard** status
+check to branch protection as a required gate.
 
 Run the dev setup script for your OS (`scripts/setup-dev.ps1` on Windows,
 `scripts/setup-dev.sh` on Linux/macOS), or just `pip install -r requirements-dev.txt`, and
@@ -298,4 +303,4 @@ Contributions are welcome! See [Contributing documentation](.github/CONTRIBUTING
 - Creating new modular apps
 - Debugging tips and coverage requirements
 
-_Updated June 10, 2026_
+_Updated June 14, 2026_

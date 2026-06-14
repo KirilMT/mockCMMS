@@ -22,6 +22,38 @@ the PR title was not a valid Conventional Commit. Both are caught by the
 pre-flight below. CI is just re-running these same checks on Linux — make them
 green before you push, not after.
 
+### 0a. NEVER hand-format to satisfy a linter (this caused a real CI failure)
+
+`scripts/format_code.py` is the **only** tool allowed to format code (it runs
+isort → black → docformatter → prettier/djlint). **Do not** manually wrap a long
+line, reorder imports, or tweak whitespace to silence a linter. A line you break
+by hand to clear `ruff E501` can still **fail `black --check`** in CI, because
+black has its own wrapping rules — and the CI step `black --check src apps tests
+scripts run.py conftest.py` is part of the required **Python Backend Tests**
+check. The correct fix for any ruff/black/isort/docformatter complaint is: fix
+the underlying code, then run `python scripts/format_code.py` and let it format.
+
+### 0b. Re-validate after your FINAL edit — no exceptions
+
+`format_code.py` + `validate_code.py` must be the **last thing** you do before
+committing. If you touch any file again after validating — **even a one-line lint
+tweak** — you MUST re-run BOTH before committing. Do not run `validate_code.py`,
+then hand-edit a file, then commit having only re-run `ruff` (this is exactly the
+sequence that shipped a black violation to CI).
+
+### 0c. Do not rely on git hooks as your safety net
+
+The repo's pre-commit/pre-push hooks (which run `validate_code.py`) are a
+developer convenience, **not** a guarantee for you: RoboDev commits
+programmatically in its microVM, and hooks may not fire in every execution path.
+Collab lock hooks honor `LOCK_STRICT` from `.env` (set automatically by
+`setup-dev.sh` from Supabase reachability): **fail-secure** (`LOCK_STRICT=1`)
+when the lock service is reachable, **fail-open** (`LOCK_STRICT=0`) when it is
+not (e.g. RoboDev sandbox before `*.supabase.co` is allowlisted). They do not
+replace the full pre-flight. Treat the pre-flight in §2 as _your_
+responsibility. CI + the `reactToCIFailures` auto-fix are the real enforcement —
+do not let work reach them broken.
+
 ---
 
 ## 1. Environment: Linux. Use the cross-platform tooling.
@@ -83,15 +115,36 @@ After bootstrap, all tools resolve from `.venv/bin` (and `node_modules`).
 Good: `fix(ui): resolve overflow in MO modal`,
 `docs: sync roadmap-tracking skill`, `test(api): cover 404 path`.
 
-## 4. File locking (collab) — follow the skill, expect fail-open
+## 4. File locking (collab) — MANDATORY, never bypass
 
-- `collab-runtime` is installed by step 2 (it's pinned in `requirements-dev.txt`).
-  Follow `.agents/skills/file-locking/SKILL.md`.
-- Your sandbox has **no Supabase secrets and no watcher daemon**, so collab
-  cannot connect. The repo's `scripts/hooks/pre-commit` / `pre-push` are
-  **fail-open**: they warn and continue. That is expected and correct here.
-- **Never** set `LOCK_STRICT=1`, and **never** force-release another developer's
-  lock. Since you are an isolated clone, editing files directly is safe.
+collab prevents merge conflicts by locking files while they are edited, backed by
+a **shared team Supabase project**. The lock state is **global, not per-clone**:
+even though you work in your own isolated clone, another developer or AI agent
+editing the same file on another branch/PR holds a lock you can see and **must
+respect**. Your edits get merged into `main`, so the locking rules apply to you
+exactly as they do to humans. This is **not optional and not bypassable** — it is
+mandated by `AGENTS.md` and `.agents/skills/file-locking/SKILL.md`.
+
+- `collab-runtime` is installed by step 2 (pinned in `requirements-dev.txt`).
+  `setup-dev.sh` writes `.env` from `.env.example` with the shared Supabase URL +
+  public anon key, so locking works in your sandbox.
+- **Before editing any file**, enumerate every file the task will touch and run a
+  lock check: `.venv/bin/collab active` (or `collab active` with the venv
+  activated). Optional per-file: `collab status path/to/file.py`.
+- Decision gate, per file:
+  - **Unlocked** → proceed (your lock is acquired automatically as you edit).
+  - **Locked by the current developer / your own agent id** → proceed.
+  - **Locked by anyone else → STOP immediately.** Do not edit. Report which files
+    are locked and by whom, and ask the user how to proceed.
+- **Never** force-release another developer's lock, and **never** bypass the lock
+  hooks (no `git commit/push --no-verify`, no disabling/uninstalling hooks).
+  `LOCK_STRICT` is written by `setup-dev.sh` after probing Supabase: `1`
+  (fail-secure) when reachable, `0` (fail-open) when the sandbox cannot reach
+  `*.supabase.co` — re-run setup after the egress allowlist is fixed.
+- When `collab active` cannot connect, report it. If `LOCK_STRICT=0` (set by
+  setup because Supabase is unreachable), hooks allow commits but **cross-developer
+  lock conflicts still block** when the service is reachable; get the Supabase
+  host allowlisted (robodev#1662) for full locking.
 
 ## 5. Read and follow the skills
 

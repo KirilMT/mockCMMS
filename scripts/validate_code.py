@@ -784,6 +784,10 @@ def validate_python_backend(
                 "--show-source",
                 "--statistics",
                 "--max-line-length=88",
+                # Single-process: avoids multiprocessing SemLock crashes
+                # (OSError: [Errno 38]) in restricted sandboxes without POSIX
+                # semaphores; flake8 is fast enough that this is negligible.
+                "--jobs=1",
             ]
         )
         success, _ = run_command(

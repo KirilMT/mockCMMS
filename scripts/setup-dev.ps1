@@ -613,7 +613,10 @@ if (Test-Path "requirements-dev.txt") {
         foreach ($raw in (Get-Content $reqFile)) {
             $entry = ($raw -split '#', 2)[0].Trim()
             if ($entry -eq '' -or $entry.StartsWith('-')) { continue }
-            if ($entry -match "^(?<name>[A-Za-z0-9_.\-]+)==(?<ver>[^\s;]+)") {
+            # Allow (and ignore) pip extras, e.g. genbadge[coverage]==1.1.3, so
+            # the base name 'genbadge' is matched against pip freeze (which never
+            # lists extras). Mirrors the POSIX setup-dev.sh extras handling.
+            if ($entry -match "^(?<name>[A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?==(?<ver>[^\s;]+)") {
                 $pname = $Matches['name'].ToLower().Replace('_', '-')
                 $pver = $Matches['ver'].Trim()
                 if (-not $frozen.ContainsKey($pname)) {
@@ -956,6 +959,29 @@ else { Write-Host "   SUPABASE_URL: using pre-configured team value " -NoNewline
 if (Is-Placeholder $anonKey) { $anonKey = (Read-Host "   SUPABASE_ANON_KEY - REQUIRED").Trim() }
 else { Write-Host "   SUPABASE_ANON_KEY: using pre-configured team value " -NoNewline -ForegroundColor White; Write-Host "OK" -ForegroundColor Green }
 
+function Get-SupabaseLockStrictValue {
+    param([string]$SupabaseUrl)
+    if ([string]::IsNullOrWhiteSpace($SupabaseUrl)) {
+        Write-Warning "   Cannot probe Supabase — LOCK_STRICT=0 (fail-open)"
+        return "0"
+    }
+    $healthUrl = "$($SupabaseUrl.TrimEnd('/'))/auth/v1/health"
+    try {
+        $response = Invoke-WebRequest -Uri $healthUrl -Method Get -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop
+        if ($response.StatusCode -in @(200, 204)) {
+            Write-Host "   Supabase reachable (HTTP $($response.StatusCode)) — LOCK_STRICT=1 (fail-secure)" -ForegroundColor Green
+            return "1"
+        }
+    }
+    catch {
+        # fall through to fail-open
+    }
+    Write-Warning "   Supabase unreachable — LOCK_STRICT=0 (fail-open until *.supabase.co is reachable)"
+    return "0"
+}
+
+$lockStrict = Get-SupabaseLockStrictValue -SupabaseUrl $supabaseUrl
+
 if (-not $supabaseUrl -or -not $anonKey) {
     Write-Error "SUPABASE_URL and SUPABASE_ANON_KEY are required for live locking. Setup cannot continue."
     exit 1
@@ -963,13 +989,14 @@ if (-not $supabaseUrl -or -not $anonKey) {
 
 # Persist settings
 $newEnv = @()
-$foundUse = $false; $foundUrl = $false; $foundAnon = $false; $foundService = $false
+$foundUse = $false; $foundUrl = $false; $foundAnon = $false; $foundService = $false; $foundLockStrict = $false
 if (Test-Path $envFile) {
     foreach ($line in (Get-Content $envFile)) {
         if ($line -match '^\s*USE_SUPABASE\s*=') { $newEnv += "USE_SUPABASE=1"; $foundUse = $true }
         elseif ($line -match '^\s*SUPABASE_URL\s*=') { $newEnv += "SUPABASE_URL=$supabaseUrl"; $foundUrl = $true }
         elseif ($line -match '^\s*SUPABASE_ANON_KEY\s*=') { $newEnv += "SUPABASE_ANON_KEY=$anonKey"; $foundAnon = $true }
         elseif ($line -match '^\s*SUPABASE_SERVICE_ROLE_KEY\s*=') { $newEnv += "SUPABASE_SERVICE_ROLE_KEY=$serviceKey"; $foundService = $true }
+        elseif ($line -match '^\s*LOCK_STRICT\s*=') { $newEnv += "LOCK_STRICT=$lockStrict"; $foundLockStrict = $true }
         else { $newEnv += $line }
     }
 }
@@ -977,6 +1004,7 @@ if (-not $foundUse) { $newEnv += "USE_SUPABASE=1" }
 if (-not $foundUrl) { $newEnv += "SUPABASE_URL=$supabaseUrl" }
 if (-not $foundAnon) { $newEnv += "SUPABASE_ANON_KEY=$anonKey" }
 if (-not $foundService) { $newEnv += "SUPABASE_SERVICE_ROLE_KEY=$serviceKey" }
+if (-not $foundLockStrict) { $newEnv += "LOCK_STRICT=$lockStrict" }
 $newEnv | Out-File -FilePath $envFile -Encoding utf8
 Write-Host "   Supabase configuration saved to .env" -ForegroundColor Green
 

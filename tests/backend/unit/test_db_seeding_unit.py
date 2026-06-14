@@ -24,6 +24,32 @@ from src.services.db_utils import (
 )
 
 
+def _drop_column_portable(model, column_name):
+    """Recreate ``model``'s table without ``column_name``.
+
+    Portable across SQLite versions: ``ALTER TABLE ... DROP COLUMN`` requires
+    SQLite >= 3.35, which is unavailable in some sandboxes/older engines. The
+    rebuilt table only needs to lack the target column so the additive-migration
+    helper under test can re-add it.
+    """
+    from sqlalchemy import Column, MetaData, Table
+
+    engine = db.engine
+    model.__table__.drop(engine)
+    meta = MetaData()
+    kept = [
+        Column(
+            col.name,
+            col.type,
+            nullable=col.nullable,
+            primary_key=col.primary_key,
+        )
+        for col in model.__table__.columns
+        if col.name != column_name
+    ]
+    Table(model.__tablename__, meta, *kept).create(engine)
+
+
 class TestDBSeeding:
     """Consolidated tests for database seeding logic."""
 
@@ -148,15 +174,13 @@ class TestDBSeeding:
 
     def test_ensure_field_definition_columns_adds_missing(self, app):
         """A pre-existing table missing a newer column gets it added."""
-        from sqlalchemy import inspect, text
+        from sqlalchemy import inspect
 
         from src.services.db_seeding import _ensure_field_definition_columns
-        from src.services.db_utils import FieldDefinition, db
 
         with app.app_context():
             table = FieldDefinition.__tablename__
-            db.session.execute(text(f"ALTER TABLE {table} DROP COLUMN depends_on"))
-            db.session.commit()
+            _drop_column_portable(FieldDefinition, "depends_on")
             before = {c["name"] for c in inspect(db.engine).get_columns(table)}
             assert "depends_on" not in before
 
@@ -294,14 +318,13 @@ class TestDBSeeding:
 
     def test_ensure_setting_columns_adds_missing(self, app):
         """A pre-existing setting table missing is_protected gets it added."""
-        from sqlalchemy import inspect, text
+        from sqlalchemy import inspect
 
         from src.services.db_seeding import _ensure_setting_columns
 
         with app.app_context():
             table = Setting.__tablename__
-            db.session.execute(text(f"ALTER TABLE {table} DROP COLUMN is_protected"))
-            db.session.commit()
+            _drop_column_portable(Setting, "is_protected")
             before = {c["name"] for c in inspect(db.engine).get_columns(table)}
             assert "is_protected" not in before
 

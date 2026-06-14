@@ -1,4 +1,7 @@
 ---
+# $schema=https://robodev.tesla.com/api/review/settings-schema
+# (JetBrains/PyCharm: the line above enables live validation + autocomplete of
+#  these settings. VS Code users: use the yaml-language-server schema comment.)
 # RoboDev configuration for mockCMMS.
 # Docs: https://github.tesla.com/digital-experience/robodev/wiki
 #
@@ -33,9 +36,58 @@ guidelinesFilePath:
 # === Auto-fix CI failures on RoboDev's own PRs ===
 # When a check fails (PR title, backend tests, jest, ...), RoboDev attempts
 # to fix the root cause and push instead of leaving a broken PR.
+#
+# HOW DETECTION WORKS (important — it is NOT a timer/poll):
+# RoboDev reacts to GitHub check-completion *webhook events*. The reaction is
+# event/signal-triggered, so it does NOT matter whether a CI run takes 8 or 20+
+# minutes — RoboDev simply waits for the real "check failed" signal, whenever it
+# arrives, then acts. There is no deadline by which CI must finish.
 reactToCIFailures: true
 ciFailureMaxRetries: 3
-ciCheckCompletionWaitMinutes: 5
+
+# Only react to checks that branch protection actually requires. On this
+# repo the required checks are: "Python Backend Tests" (which runs isort/
+# black/docformatter/prettier/ruff/flake8/mypy/bandit/pytest+coverage),
+# "Jest Unit Tests", "Playwright E2E Tests", "Validate PR Title",
+# "PR Overlap Guard", and "smoke-test". Keeping this true focuses fixes on gating checks and
+# avoids burning retries on non-gating, informational jobs (e.g. the
+# coverage-report comment job).
+fixRequiredChecksOnly: true
+
+# This is NOT "how long to wait for CI". It is a debounce window that starts
+# only AFTER the first failure signal has already arrived, so that other checks
+# in the same run have a chance to finish and their failures get batched into a
+# single fix attempt (instead of one fix per check, which wastes retries).
+# Range 1-30; it never causes a slow CI run to be missed (see detection note
+# above). The repo's formatting/lint failures surface early in "Python Backend
+# Tests", so a modest window keeps batching without delaying fixes much.
+ciCheckCompletionWaitMinutes: 8
+
+# Root-cause fix instructions injected when RoboDev reacts to a failing check.
+# Global string => applied to every check. This enforces the repo's strict,
+# non-bypassing fix workflow so auto-fixes never re-introduce the very failure
+# they are meant to clear (e.g. a hand-broken long line that satisfies ruff but
+# fails `black --check`).
+ciFailureCustomPrompts: |
+  A required CI check failed on your PR. Fix the ROOT CAUSE — never skip,
+  disable, weaken, or work around a check, and never edit immutable config
+  (pyproject.toml, .flake8, pytest.ini, jest/playwright configs,
+  .github/workflows/**, e2e __screenshots__ baselines).
+
+  Procedure (Linux sandbox):
+  1. Bootstrap once if needed: `bash scripts/setup-dev.sh` then
+     `. .venv/bin/activate`. If a tool is "not found", setup failed — fix that
+     first; do not work around it.
+  2. Reproduce the failing check locally and find the real cause.
+  3. NEVER hand-format code to satisfy a linter (do not manually wrap long
+     lines, reorder imports, etc.). `scripts/format_code.py` is the ONLY tool
+     allowed to format. If ruff/black/isort/docformatter complain, fix the
+     underlying code then run `python scripts/format_code.py`.
+  4. Re-run BOTH `python scripts/format_code.py` AND
+     `python scripts/validate_code.py` and iterate until BOTH are fully green —
+     this is exactly what CI re-runs. For PR-title failures, fix the title to a
+     valid Conventional Commit (see guidelines).
+  5. Commit only after both pass, then push.
 
 # === MicroVM resources ===
 # The full validation toolchain (ruff/black/isort/docformatter/mypy/pylint/
