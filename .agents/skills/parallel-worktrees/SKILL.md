@@ -48,6 +48,11 @@ already wired in **`.cursor/worktrees.json`**, which on creation:
 3. Runs `scripts/setup-dev` to build the worktree's own `.venv`, install deps, and
    wire collab + pre-commit hooks.
 
+> **Script paths in `worktrees.json` are relative to that file** (the `.cursor/`
+> directory), not the repo root. Use `setup-worktree-windows.ps1`, not
+> `.cursor/setup-worktree-windows.ps1` — a `.cursor/` prefix doubles the path and
+> breaks Agents Window setup.
+
 A worktree is a **full checkout** of the repo, so `AGENTS.md`, `.agents/skills/`,
 and `scripts/` are all present in it automatically.
 
