@@ -1398,7 +1398,6 @@ def validate_configuration() -> bool:
     # Validate JSON files
     print_section("Step 1/2: Validating JSON Configuration Files")
     json_files = [
-        "src/config/dropdown_options.json",
         "package.json",
     ]
 

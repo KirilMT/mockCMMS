@@ -4,9 +4,7 @@ This module provides the DataSimulationService class for generating randomized m
 for testing and demonstration purposes.
 """
 
-import json
 import logging
-import os
 import random
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -20,39 +18,90 @@ from src.services.db_utils import (
     User,
     db,
 )
+from src.services.settings_service import get_settings_for_category
 
 logger = logging.getLogger(__name__)
+
+# Team names are a simulation-only grouping with no managed Setting category, so
+# they live here as the source list.
+_TEAM_NAMES = ["Team A", "Team B", "Team C", "Team D"]
+
+# Justification is a free-text MaintenanceOrder field (no managed dropdown), so
+# the simulator draws from this representative sample.
+_JUSTIFICATIONS = [
+    "Routine Schedule",
+    "Operator Report",
+    "Safety Inspection",
+    "Efficiency Upgrade",
+    "Breakdown Response",
+    "Condition Monitoring",
+]
+
+# Fallback option values per managed Setting category, mirroring the seed data
+# in ``db_seeding._DEFAULT_SETTINGS``. Used only when a category has no active
+# settings (for example on an unseeded database) so the simulator still produces
+# realistic, valid records.
+_FALLBACK_OPTIONS = {
+    "asset_type": ["department", "location", "line", "station", "tooling", "robot"],
+    "asset_status": ["Operational", "Under Maintenance", "Down", "Retired"],
+    "cost_center": ["paint", "assembly", "biw"],
+    "order_type": ["PM", "Reactive", "Corrective"],
+    "mo_status": ["Open", "In Progress", "Scheduled", "Completed", "Cancelled"],
+    "priority": ["Low", "Medium", "High", "Critical"],
+    "frequency": ["daily", "weekly", "monthly", "quarterly", "yearly", "one-time"],
+    "manufacturer": [
+        "Industrial Parts Co.",
+        "Global Spares",
+        "Tech Components Ltd.",
+        "Precision Engineering",
+        "Reliable Motors Inc.",
+    ],
+    "part_location": [
+        "Warehouse A",
+        "Warehouse B",
+        "Shelf 1",
+        "Shelf 2",
+        "Bin 101",
+        "Bin 202",
+    ],
+    "availability_status": [
+        "Available",
+        "Busy",
+        "Sick",
+        "Vacation",
+        "Training",
+        "On Call",
+    ],
+    "user_role": [
+        "Admin",
+        "Manager",
+        "Supervisor",
+        "Technician",
+        "Planner",
+        "Viewer",
+        "Operator",
+    ],
+}
 
 
 class DataSimulationService:
     """Service to generate random data for stress testing and demos."""
 
-    _constants = None
+    @staticmethod
+    def _random_option(category):
+        """Return a random active option value for a managed Setting category.
 
-    @classmethod
-    def _load_constants(cls):
-        """Load constants from the centralized configuration file."""
-        if cls._constants:
-            return
-
-        try:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            config_path = os.path.join(
-                current_dir, "..", "config", "dropdown_options.json"
-            )
-            with open(config_path, "r", encoding="utf-8") as f:
-                cls._constants = json.load(f)
-        except (OSError, json.JSONDecodeError) as e:
-            # Fallback if config fails (should verify in tests)
-            logger.error(f"Error loading simulation config: {e}")
-            cls._constants = {}
-
-    @classmethod
-    def _get_option(cls, entity, field):
-        """Retrieve a random option for a given entity and field."""
-        cls._load_constants()
-        options = cls._constants.get(entity, {}).get(field, [])
-        return random.choice(options) if options else f"Default {field}"
+        Reads from the ``Setting`` model (the single source of truth for managed
+        dropdowns). Falls back to seed-equivalent defaults when the category has
+        no active settings so simulation never produces empty values.
+        """
+        settings = get_settings_for_category(category)
+        if settings:
+            return random.choice([setting.value for setting in settings])
+        fallback = _FALLBACK_OPTIONS.get(category)
+        if fallback:
+            return random.choice(fallback)
+        return f"Default {category}"
 
     @staticmethod
     def generate_random_assets(count=10):
@@ -67,9 +116,9 @@ class DataSimulationService:
             unique_id = uuid.uuid4().hex[:6].upper()
             asset_code = f"{prefix}-{unique_id}"
 
-            asset_type = DataSimulationService._get_option("Asset", "asset_type")
-            status = DataSimulationService._get_option("Asset", "status")
-            cost_center = DataSimulationService._get_option("Asset", "cost_center")
+            asset_type = DataSimulationService._random_option("asset_type")
+            status = DataSimulationService._random_option("asset_status")
+            cost_center = DataSimulationService._random_option("cost_center")
 
             asset = Asset(
                 name=f"Asset {asset_code}",
@@ -89,11 +138,7 @@ class DataSimulationService:
     def generate_random_users(count=10):
         """Generate random users with various roles, teams, and availability."""
         # Ensure Teams exist
-        DataSimulationService._load_constants()
-        team_names = DataSimulationService._constants.get("Team", {}).get(
-            "names", ["Team A", "Team B"]
-        )
-        DataSimulationService._constants.get("User", {}).get("roles", ["Technician"])
+        team_names = _TEAM_NAMES
 
         teams = []
         for t_name in team_names:
@@ -111,7 +156,7 @@ class DataSimulationService:
             email = f"{username}@example.com"
 
             # Randomize Role
-            role_name = DataSimulationService._get_option("User", "roles")
+            role_name = DataSimulationService._random_option("user_role")
             role = Role.query.filter_by(name=role_name).first()
             if not role:
                 role = Role(name=role_name, description=f"{role_name} Role")
@@ -122,8 +167,8 @@ class DataSimulationService:
             user.set_password("password123")
             user.roles.append(role)
             user.team = random.choice(teams)
-            user.availability_status = DataSimulationService._get_option(
-                "User", "availability_status"
+            user.availability_status = DataSimulationService._random_option(
+                "availability_status"
             )
 
             db.session.add(user)
@@ -149,17 +194,11 @@ class DataSimulationService:
 
         for i in range(count):
             asset = random.choice(assets)
-            mo_type = DataSimulationService._get_option(
-                "MaintenanceOrder", "order_type"
-            )
-            status = DataSimulationService._get_option("MaintenanceOrder", "status")
-            priority = DataSimulationService._get_option("MaintenanceOrder", "priority")
-            frequency = DataSimulationService._get_option(
-                "MaintenanceOrder", "frequency"
-            )
-            justification = DataSimulationService._get_option(
-                "MaintenanceOrder", "justification"
-            )
+            mo_type = DataSimulationService._random_option("order_type")
+            status = DataSimulationService._random_option("mo_status")
+            priority = DataSimulationService._random_option("priority")
+            frequency = DataSimulationService._random_option("frequency")
+            justification = random.choice(_JUSTIFICATIONS)
 
             # Create simulated dates
             created_delta = random.randint(1, 365)
@@ -218,10 +257,8 @@ class DataSimulationService:
             uid = uuid.uuid4().hex[:6].upper()
             part_name = f"Part-{uid}"
 
-            location = DataSimulationService._get_option("SparePart", "location")
-            manufacturer = DataSimulationService._get_option(
-                "SparePart", "manufacturer"
-            )
+            location = DataSimulationService._random_option("part_location")
+            manufacturer = DataSimulationService._random_option("manufacturer")
 
             part = SparePart(
                 description=f"Simulated Spare Part {part_name}",

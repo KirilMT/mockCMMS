@@ -1,7 +1,62 @@
 """Unit tests for Data Simulation Service."""
 
-from src.services.db_utils import Asset, MaintenanceOrder, Role, Team, User, db
-from src.services.simulation_service import DataSimulationService
+from src.services.db_utils import Asset, MaintenanceOrder, Role, Setting, Team, User, db
+from src.services.simulation_service import _FALLBACK_OPTIONS, DataSimulationService
+
+
+class TestRandomOption:
+    """Tests for the managed-Setting-backed option selection helper."""
+
+    def test_reads_from_setting_model_when_seeded(self, app):
+        """Active Setting values are the source when the category is seeded."""
+        with app.app_context():
+            db.session.add(
+                Setting(
+                    category="asset_type",
+                    value="conveyor",
+                    display_name="Conveyor",
+                    module="assets",
+                    is_active=True,
+                )
+            )
+            db.session.commit()
+
+            assert DataSimulationService._random_option("asset_type") == "conveyor"
+
+    def test_ignores_inactive_settings(self, app):
+        """Inactive settings are excluded; the helper falls back instead."""
+        with app.app_context():
+            db.session.add(
+                Setting(
+                    category="asset_type",
+                    value="inactive_only",
+                    display_name="Inactive",
+                    module="assets",
+                    is_active=False,
+                )
+            )
+            db.session.commit()
+
+            assert (
+                DataSimulationService._random_option("asset_type")
+                in _FALLBACK_OPTIONS["asset_type"]
+            )
+
+    def test_falls_back_to_seed_defaults_when_unseeded(self, app):
+        """Known categories return seed-equivalent defaults without settings."""
+        with app.app_context():
+            assert (
+                DataSimulationService._random_option("priority")
+                in _FALLBACK_OPTIONS["priority"]
+            )
+
+    def test_unknown_category_returns_placeholder(self, app):
+        """Unknown categories with no settings yield a labelled placeholder."""
+        with app.app_context():
+            assert (
+                DataSimulationService._random_option("does_not_exist")
+                == "Default does_not_exist"
+            )
 
 
 class TestDataSimulationService:
