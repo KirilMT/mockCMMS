@@ -3,7 +3,14 @@
 
 import pytest
 
-from src.services.db_utils import Asset, FieldDefinition, FieldValue, Setting, db
+from src.services.db_utils import (
+    Asset,
+    FieldDefinition,
+    FieldValue,
+    MaintenanceOrder,
+    Setting,
+    db,
+)
 from src.services.settings_service import (
     ALLOWED_SETTING_MODULES,
     FIELD_SUPPORTING_MODULES,
@@ -127,6 +134,25 @@ class TestSettingsService:
         assert is_allowed_setting_category("assets", "asset_type") is True
         assert is_allowed_setting_category("assets", "bogus") is False
         assert is_allowed_setting_category("reporting", "anything") is False
+
+    def test_organization_module_surfaces_entities(self):
+        """The Organization module exposes entity-backed reference data and has no
+        dropdown categories or custom fields."""
+        org = next(m for m in SETTINGS_MODULE_DEFINITIONS if m["id"] == "organization")
+        keys = {entity["key"] for entity in org["entities"]}
+        assert keys == {"roles", "teams", "satellite_points"}
+        assert org["categories"] == []
+        assert module_supports_fields("organization") is False
+
+    def test_justification_is_managed_mo_category(self):
+        """Justification is a managed Maintenance Orders dropdown category."""
+        mo_module = next(
+            m for m in SETTINGS_MODULE_DEFINITIONS if m["id"] == "maintenance_orders"
+        )
+        assert "justification" in mo_module["categories"]
+        assert (
+            is_allowed_setting_category("maintenance_orders", "justification") is True
+        )
 
     def test_get_settings_page_modules_respects_flags(self):
         """Optional apps are omitted when their feature flag is off."""
@@ -268,6 +294,38 @@ class TestCountSettingValueUsage:
             db.session.commit()
 
             assert count_setting_value_usage(setting) == 2
+
+    def test_counts_justification_column_usage(self, app):
+        """Maintenance orders storing a justification value are counted so the option
+        cannot be hard-deleted while in use."""
+        with app.app_context():
+            setting = self._setting(
+                category="justification",
+                value="Safety Inspection",
+                module="maintenance_orders",
+            )
+            asset = Asset(name="A1", asset_code="A-1", asset_type="robot")
+            db.session.add(asset)
+            db.session.commit()
+            db.session.add_all(
+                [
+                    MaintenanceOrder(
+                        asset_id=asset.id,
+                        description="MO1",
+                        order_type="PM",
+                        justification="Safety Inspection",
+                    ),
+                    MaintenanceOrder(
+                        asset_id=asset.id,
+                        description="MO2",
+                        order_type="PM",
+                        justification="Operator Report",
+                    ),
+                ]
+            )
+            db.session.commit()
+
+            assert count_setting_value_usage(setting) == 1
 
     def test_counts_custom_field_eav_usage(self, app):
         """Custom-field values stored in the EAV table are counted."""

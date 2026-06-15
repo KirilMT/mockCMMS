@@ -390,6 +390,18 @@ _DEFAULT_SETTINGS = [
             ("one-time", "One-time"),
         ],
     },
+    {
+        "category": "justification",
+        "module": "maintenance_orders",
+        "values": [
+            ("Routine Schedule", "Routine Schedule"),
+            ("Operator Report", "Operator Report"),
+            ("Safety Inspection", "Safety Inspection"),
+            ("Efficiency Upgrade", "Efficiency Upgrade"),
+            ("Breakdown Response", "Breakdown Response"),
+            ("Condition Monitoring", "Condition Monitoring"),
+        ],
+    },
     # Spare Parts module
     {
         "category": "manufacturer",
@@ -416,21 +428,8 @@ _DEFAULT_SETTINGS = [
     },
     # Users module. ``availability_status`` is a User attribute (the Technician
     # Availability simulation and the Users page read the same list), so it is
-    # owned here rather than under Simulation. Category+value is globally unique,
-    # so it must not be duplicated per module.
-    {
-        "category": "user_role",
-        "module": "users",
-        "values": [
-            ("Admin", "Admin"),
-            ("Manager", "Manager"),
-            ("Supervisor", "Supervisor"),
-            ("Technician", "Technician"),
-            ("Planner", "Planner"),
-            ("Viewer", "Viewer"),
-            ("Operator", "Operator"),
-        ],
-    },
+    # owned here rather than under Simulation. Roles are managed as their own
+    # entity (the Role table) under the Organization tab, not as a dropdown.
     {
         "category": "availability_status",
         "module": "users",
@@ -528,7 +527,7 @@ _DEFAULT_FIELD_DEFINITIONS = [
             ("category", "Category", "select", "mo_category", 4, False),
             ("priority", "Priority", "select", "priority", 5, True),
             ("due_date", "Due Date", "date", None, 6, False),
-            ("justification", "Justification", "textarea", None, 7, False),
+            ("justification", "Justification", "select", "justification", 7, False),
             ("status", "Status", "select", "mo_status", 8, False),
             ("assignees", "Assignees", "reference", "users", 9, False),
             ("labour_count", "Labour Count", "number", None, 10, False),

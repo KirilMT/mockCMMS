@@ -37,6 +37,7 @@ SETTINGS_MODULE_DEFINITIONS: list[dict[str, Any]] = [
             "mo_status",
             "priority",
             "frequency",
+            "justification",
         ],
     },
     {
@@ -49,7 +50,9 @@ SETTINGS_MODULE_DEFINITIONS: list[dict[str, Any]] = [
         "id": "users",
         "label": "Users",
         "icon": "fa-users",
-        "categories": ["user_role", "availability_status"],
+        # Roles live in the Organization tab (the Role table is the source of
+        # truth), so only the availability dropdown is managed here.
+        "categories": ["availability_status"],
     },
     {
         "id": "reporting",
@@ -81,6 +84,36 @@ SETTINGS_MODULE_DEFINITIONS: list[dict[str, Any]] = [
         # of its own and no per-record entity for custom fields.
         "categories": [],
         "supports_fields": False,
+    },
+    {
+        "id": "organization",
+        "label": "Organization",
+        "icon": "fa-sitemap",
+        # Entity-backed reference data managed directly against its own tables
+        # (the source of truth), not via the Setting model. Hence no dropdown
+        # categories and no custom fields.
+        "categories": [],
+        "supports_fields": False,
+        "entities": [
+            {
+                "key": "roles",
+                "label": "Roles",
+                "endpoint": "/api/v1/roles",
+                "has_description": True,
+            },
+            {
+                "key": "teams",
+                "label": "Teams",
+                "endpoint": "/api/v1/teams",
+                "has_description": False,
+            },
+            {
+                "key": "satellite_points",
+                "label": "Satellite Points",
+                "endpoint": "/api/v1/satellite-points",
+                "has_description": False,
+            },
+        ],
     },
 ]
 
@@ -178,9 +211,9 @@ def get_settings_for_module(module):
 
 # Maps a managed dropdown category to the built-in model column that stores the
 # chosen value, so removing an option can detect records it would orphan.
-# Categories absent here are not single-column-backed (for example ``user_role``,
-# stored via the Role association, or protected cross-module enums that cannot be
-# removed anyway) and contribute no column usage.
+# Categories absent here are not single-column-backed (for example entity-backed
+# reference data, or protected cross-module enums that cannot be removed anyway)
+# and contribute no column usage.
 _USAGE_COLUMNS = {
     "asset_type": Asset.asset_type,
     "cost_center": Asset.cost_center,
@@ -190,6 +223,7 @@ _USAGE_COLUMNS = {
     "mo_status": MaintenanceOrder.status,
     "priority": MaintenanceOrder.priority,
     "frequency": MaintenanceOrder.frequency,
+    "justification": MaintenanceOrder.justification,
     "manufacturer": SparePart.manufacturer,
     "part_location": SparePart.location,
     "availability_status": User.availability_status,

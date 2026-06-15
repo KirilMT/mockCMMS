@@ -131,11 +131,18 @@
                     <!-- Justification moved here to balance columns -->
                     <div class="form-group">
                         <label for="justification">Justification</label>
-                        <textarea class="form-control"
-                                  id="justification"
-                                  name="justification"
-                                  rows="3"
-                                  placeholder="Reason for this maintenance order">{{ mo.justification if mo else '' }}</textarea>
+                        <select class="form-control" id="justification" name="justification">
+                            <option value="">Select Justification (Optional)</option>
+                            {% for setting in justifications %}
+                                <option value="{{ setting.value }}"
+                                        {% if mo and mo.justification and mo.justification == setting.value %}selected{% endif %}>
+                                    {{ setting.display_name }}
+                                </option>
+                            {% endfor %}
+                            {% if mo and mo.justification and mo.justification not in justifications | map(attribute='value') | list %}
+                                <option value="{{ mo.justification }}" selected>{{ mo.justification }}</option>
+                            {% endif %}
+                        </select>
                     </div>
                     <!-- Breakdown-specific fields (only for Reactive MOs) -->
                     <div class="form-group breakdown-fields" style="display: none;">

@@ -10,10 +10,12 @@ from src.services.db_utils import (
     FieldDefinition,
     MaintenanceOrder,
     Role,
+    SatellitePoint,
     Setting,
     Skill,
     SparePart,
     TableConfiguration,
+    Team,
     User,
     db,
 )
@@ -463,6 +465,7 @@ def get_roles():
 
 
 @api_bp.route("/v1/roles", methods=["POST"])
+@login_required
 def add_role():
     data, error = validate_json_data(["name"])
     if error:
@@ -477,6 +480,245 @@ def add_role():
     if not success:
         return error
     return jsonify(new_role.to_dict()), 201
+
+
+@api_bp.route("/v1/roles/<int:role_id>", methods=["PUT"])
+@login_required
+def update_role(role_id):
+    """Rename a role or edit its description (the Role table is the source)."""
+    role, error = get_entity_or_404(Role, role_id, "Role")
+    if error:
+        return error
+
+    data, error = validate_json_data()
+    if error:
+        return error
+
+    new_name = data.get("name")
+    if new_name is not None:
+        new_name = str(new_name).strip()
+        if not new_name:
+            return jsonify({"error": "Role name cannot be empty"}), 400
+        clash = Role.query.filter(Role.name == new_name, Role.id != role_id).first()
+        if clash:
+            return jsonify({"error": "Role name already exists"}), 409
+        role.name = new_name
+    if "description" in data:
+        role.description = data.get("description")
+
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(role.to_dict())
+
+
+@api_bp.route("/v1/roles/<int:role_id>", methods=["DELETE"])
+@login_required
+def delete_role(role_id):
+    """Delete a role, unless users are still assigned to it."""
+    role, error = get_entity_or_404(Role, role_id, "Role")
+    if error:
+        return error
+
+    in_use = len(role.users)
+    if in_use:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "This role is assigned to {} user(s) and cannot be "
+                        "deleted".format(in_use)
+                    )
+                }
+            ),
+            409,
+        )
+
+    db.session.delete(role)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify({"message": "Role deleted"}), 200
+
+
+# --- Team Endpoints ---
+
+
+@api_bp.route("/v1/teams", methods=["GET"])
+def get_teams():
+    """List all teams."""
+    teams = Team.query.order_by(Team.name).all()
+    return jsonify([team.to_dict() for team in teams])
+
+
+@api_bp.route("/v1/teams", methods=["POST"])
+@login_required
+def add_team():
+    """Create a team."""
+    data, error = validate_json_data(["name"])
+    if error:
+        return error
+
+    name = str(data["name"]).strip()
+    if not name:
+        return jsonify({"error": "Team name cannot be empty"}), 400
+    if Team.query.filter_by(name=name).first():
+        return jsonify({"error": "Team name already exists"}), 409
+
+    new_team = Team(name=name)
+    db.session.add(new_team)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(new_team.to_dict()), 201
+
+
+@api_bp.route("/v1/teams/<int:team_id>", methods=["PUT"])
+@login_required
+def update_team(team_id):
+    """Rename a team."""
+    team, error = get_entity_or_404(Team, team_id, "Team")
+    if error:
+        return error
+
+    data, error = validate_json_data()
+    if error:
+        return error
+
+    new_name = data.get("name")
+    if new_name is not None:
+        new_name = str(new_name).strip()
+        if not new_name:
+            return jsonify({"error": "Team name cannot be empty"}), 400
+        clash = Team.query.filter(Team.name == new_name, Team.id != team_id).first()
+        if clash:
+            return jsonify({"error": "Team name already exists"}), 409
+        team.name = new_name
+
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(team.to_dict())
+
+
+@api_bp.route("/v1/teams/<int:team_id>", methods=["DELETE"])
+@login_required
+def delete_team(team_id):
+    """Delete a team, unless users are still assigned to it."""
+    team, error = get_entity_or_404(Team, team_id, "Team")
+    if error:
+        return error
+
+    in_use = len(team.users)
+    if in_use:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "This team has {} member(s) and cannot be "
+                        "deleted".format(in_use)
+                    )
+                }
+            ),
+            409,
+        )
+
+    db.session.delete(team)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify({"message": "Team deleted"}), 200
+
+
+# --- Satellite Point Endpoints ---
+
+
+@api_bp.route("/v1/satellite-points", methods=["GET"])
+def get_satellite_points():
+    """List all satellite points."""
+    points = SatellitePoint.query.order_by(SatellitePoint.name).all()
+    return jsonify([point.to_dict() for point in points])
+
+
+@api_bp.route("/v1/satellite-points", methods=["POST"])
+@login_required
+def add_satellite_point():
+    """Create a satellite point."""
+    data, error = validate_json_data(["name"])
+    if error:
+        return error
+
+    name = str(data["name"]).strip()
+    if not name:
+        return jsonify({"error": "Satellite point name cannot be empty"}), 400
+    if SatellitePoint.query.filter_by(name=name).first():
+        return jsonify({"error": "Satellite point name already exists"}), 409
+
+    new_point = SatellitePoint(name=name)
+    db.session.add(new_point)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(new_point.to_dict()), 201
+
+
+@api_bp.route("/v1/satellite-points/<int:point_id>", methods=["PUT"])
+@login_required
+def update_satellite_point(point_id):
+    """Rename a satellite point."""
+    point, error = get_entity_or_404(SatellitePoint, point_id, "Satellite point")
+    if error:
+        return error
+
+    data, error = validate_json_data()
+    if error:
+        return error
+
+    new_name = data.get("name")
+    if new_name is not None:
+        new_name = str(new_name).strip()
+        if not new_name:
+            return jsonify({"error": "Satellite point name cannot be empty"}), 400
+        clash = SatellitePoint.query.filter(
+            SatellitePoint.name == new_name, SatellitePoint.id != point_id
+        ).first()
+        if clash:
+            return jsonify({"error": "Satellite point name already exists"}), 409
+        point.name = new_name
+
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify(point.to_dict())
+
+
+@api_bp.route("/v1/satellite-points/<int:point_id>", methods=["DELETE"])
+@login_required
+def delete_satellite_point(point_id):
+    """Delete a satellite point, unless users are still assigned to it."""
+    point, error = get_entity_or_404(SatellitePoint, point_id, "Satellite point")
+    if error:
+        return error
+
+    in_use = len(point.users)
+    if in_use:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "This satellite point has {} assigned user(s) and cannot "
+                        "be deleted".format(in_use)
+                    )
+                }
+            ),
+            409,
+        )
+
+    db.session.delete(point)
+    success, error = safe_commit()
+    if not success:
+        return error
+    return jsonify({"message": "Satellite point deleted"}), 200
 
 
 # --- Authentication Endpoints ---

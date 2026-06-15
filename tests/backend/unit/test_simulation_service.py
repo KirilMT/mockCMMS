@@ -100,6 +100,21 @@ class TestDataSimulationService:
                 assert len(user.roles) >= 1
                 assert user.team is not None
 
+    def test_generate_random_users_reuse_existing_roles(self, app):
+        """Users draw from existing roles (Role table) rather than inventing new
+        ones."""
+        with app.app_context():
+            Role.query.delete()
+            db.session.commit()
+            db.session.add(Role(name="OnlyRole"))
+            db.session.commit()
+
+            generated = DataSimulationService.generate_random_users(count=4)
+            role_names = {role.name for user in generated for role in user.roles}
+
+            assert role_names == {"OnlyRole"}
+            assert Role.query.count() == 1
+
     def test_generate_random_orders_basic(self, app):
         """Test basic generation of random maintenance orders."""
         with app.app_context():

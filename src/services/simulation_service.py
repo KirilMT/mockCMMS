@@ -26,15 +26,17 @@ logger = logging.getLogger(__name__)
 # they live here as the source list.
 _TEAM_NAMES = ["Team A", "Team B", "Team C", "Team D"]
 
-# Justification is a free-text MaintenanceOrder field (no managed dropdown), so
-# the simulator draws from this representative sample.
-_JUSTIFICATIONS = [
-    "Routine Schedule",
-    "Operator Report",
-    "Safety Inspection",
-    "Efficiency Upgrade",
-    "Breakdown Response",
-    "Condition Monitoring",
+# Role names are managed as their own entity (the Role table is the source of
+# truth). The simulator reuses existing roles and falls back to this list only
+# when none are seeded yet.
+_ROLE_NAMES = [
+    "Admin",
+    "Manager",
+    "Supervisor",
+    "Technician",
+    "Planner",
+    "Viewer",
+    "Operator",
 ]
 
 # Fallback option values per managed Setting category, mirroring the seed data
@@ -49,6 +51,14 @@ _FALLBACK_OPTIONS = {
     "mo_status": ["Open", "In Progress", "Scheduled", "Completed", "Cancelled"],
     "priority": ["Low", "Medium", "High", "Critical"],
     "frequency": ["daily", "weekly", "monthly", "quarterly", "yearly", "one-time"],
+    "justification": [
+        "Routine Schedule",
+        "Operator Report",
+        "Safety Inspection",
+        "Efficiency Upgrade",
+        "Breakdown Response",
+        "Condition Monitoring",
+    ],
     "manufacturer": [
         "Industrial Parts Co.",
         "Global Spares",
@@ -71,15 +81,6 @@ _FALLBACK_OPTIONS = {
         "Vacation",
         "Training",
         "On Call",
-    ],
-    "user_role": [
-        "Admin",
-        "Manager",
-        "Supervisor",
-        "Technician",
-        "Planner",
-        "Viewer",
-        "Operator",
     ],
 }
 
@@ -155,8 +156,10 @@ class DataSimulationService:
             username = f"user_{uid}"
             email = f"{username}@example.com"
 
-            # Randomize Role
-            role_name = DataSimulationService._random_option("user_role")
+            # Randomize Role, reusing existing roles (the Role table is the
+            # source of truth) and seeding from the fallback names if empty.
+            existing_roles = [role.name for role in Role.query.all()]
+            role_name = random.choice(existing_roles or _ROLE_NAMES)
             role = Role.query.filter_by(name=role_name).first()
             if not role:
                 role = Role(name=role_name, description=f"{role_name} Role")
@@ -198,7 +201,7 @@ class DataSimulationService:
             status = DataSimulationService._random_option("mo_status")
             priority = DataSimulationService._random_option("priority")
             frequency = DataSimulationService._random_option("frequency")
-            justification = random.choice(_JUSTIFICATIONS)
+            justification = DataSimulationService._random_option("justification")
 
             # Create simulated dates
             created_delta = random.randint(1, 365)

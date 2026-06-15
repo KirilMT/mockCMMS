@@ -1107,7 +1107,7 @@ class TestAPIEdgeCasesAndErrorPaths:
             )
             assert response.status_code == 400
 
-    def test_add_role_duplicate_name(self, client, app):
+    def test_add_role_duplicate_name(self, client, app, logged_in_user):
         """Test POST /v1/roles with duplicate name returns 409."""
         with app.app_context():
             # Create first role
@@ -1130,7 +1130,7 @@ class TestAPIEdgeCasesAndErrorPaths:
             assert "error" in data
             assert "already exists" in data["error"].lower()
 
-    def test_add_role_missing_name(self, client, app):
+    def test_add_role_missing_name(self, client, app, logged_in_user):
         """Test POST /v1/roles without name returns 400."""
         with app.app_context():
             role_data = {"description": "Role without name"}

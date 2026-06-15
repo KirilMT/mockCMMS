@@ -237,6 +237,28 @@ class TestDBSeeding:
             assert rows
             assert all(row.module == "users" for row in rows)
 
+    def test_create_settings_seeds_justification_under_mo(self, app):
+        """Justification is seeded as a Maintenance Orders dropdown category."""
+        with app.app_context():
+            _create_settings(MagicMock())
+            rows = Setting.query.filter_by(category="justification").all()
+            assert rows
+            assert all(row.module == "maintenance_orders" for row in rows)
+            values = {row.value for row in rows}
+            assert "Safety Inspection" in values
+
+    def test_create_field_definitions_justification_is_select(self, app):
+        """The justification system field is a select backed by its category."""
+        with app.app_context():
+            _create_field_definitions(MagicMock())
+            row = FieldDefinition.query.filter_by(
+                module="maintenance_orders", field_key="justification"
+            ).first()
+            assert row is not None
+            assert row.field_type == "select"
+            assert row.setting_category == "justification"
+            assert row.is_system is True
+
     def test_create_settings_realigns_moved_category_module(self, app):
         """A pre-existing availability row under simulation is realigned to users."""
         with app.app_context():

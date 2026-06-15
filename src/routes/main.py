@@ -49,6 +49,7 @@ def _mo_settings_context():
         "mo_statuses": get_settings_for_category("mo_status"),
         "priorities": get_settings_for_category("priority"),
         "frequencies": get_settings_for_category("frequency"),
+        "justifications": get_settings_for_category("justification"),
     }
 
 

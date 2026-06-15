@@ -43,6 +43,14 @@ block extra_css %}
                                role="tab"
                                aria-controls="pane-{{ m.id }}-dropdowns"
                                aria-selected="false">Dropdown Options</a>
+                        {% elif m.entities %}
+                            <a class="nav-link settings-sublink"
+                               id="tab-{{ m.id }}-entities"
+                               data-toggle="pill"
+                               href="#pane-{{ m.id }}-entities"
+                               role="tab"
+                               aria-controls="pane-{{ m.id }}-entities"
+                               aria-selected="false">Reference Data</a>
                         {% else %}
                             <a class="nav-link settings-sublink"
                                id="tab-{{ m.id }}-dropdowns"
@@ -71,19 +79,38 @@ block extra_css %}
                                 </div>
                             </div>
                         {% endif %}
-                        <div class="tab-pane fade"
-                             id="pane-{{ m.id }}-dropdowns"
-                             role="tabpanel"
-                             aria-labelledby="tab-{{ m.id }}-dropdowns">
-                            <div class="settings-module"
-                                 data-settings-module="{{ m.id }}"
-                                 data-categories="{{ (module_categories[m.id] if module_categories else m.categories) | join(',') }}"
-                                 data-category-labels="{{ (module_category_labels[m.id] if module_category_labels else {}) | tojson }}">
-                                <div class="text-center text-muted py-4">
-                                    <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
+                        {% if m.entities %}
+                            <div class="tab-pane fade"
+                                 id="pane-{{ m.id }}-entities"
+                                 role="tabpanel"
+                                 aria-labelledby="tab-{{ m.id }}-entities">
+                                {% for ent in m.entities %}
+                                    <div class="settings-entity"
+                                         data-entity-key="{{ ent.key }}"
+                                         data-entity-label="{{ ent.label }}"
+                                         data-entity-endpoint="{{ ent.endpoint }}"
+                                         data-entity-has-description="{{ 'true' if ent.has_description else 'false' }}">
+                                        <div class="text-center text-muted py-4">
+                                            <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
+                                        </div>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <div class="tab-pane fade"
+                                 id="pane-{{ m.id }}-dropdowns"
+                                 role="tabpanel"
+                                 aria-labelledby="tab-{{ m.id }}-dropdowns">
+                                <div class="settings-module"
+                                     data-settings-module="{{ m.id }}"
+                                     data-categories="{{ (module_categories[m.id] if module_categories else m.categories) | join(',') }}"
+                                     data-category-labels="{{ (module_category_labels[m.id] if module_category_labels else {}) | tojson }}">
+                                    <div class="text-center text-muted py-4">
+                                        <i class="fas fa-spinner fa-spin"></i> Loading&hellip;
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        {% endif %}
                     {% endfor %}
                 </div>
             </div>
@@ -261,8 +288,53 @@ block extra_css %}
             </div>
         </div>
     </div>
+    <!-- Add/Edit Organization Reference Record Modal -->
+    <div class="modal fade"
+         id="orgEntityModal"
+         tabindex="-1"
+         role="dialog"
+         aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="orgEntityModalTitle">Add</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <form id="orgEntityForm">
+                        <input type="hidden" id="orgEntityId" />
+                        <input type="hidden" id="orgEntityEndpoint" />
+                        <div class="form-group">
+                            <label for="orgEntityName">
+                                Name <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="orgEntityName"
+                                   required
+                                   maxlength="255" />
+                        </div>
+                        <div class="form-group" id="orgEntityDescriptionGroup">
+                            <label for="orgEntityDescription">Description</label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="orgEntityDescription"
+                                   maxlength="255" />
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="orgEntitySave">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
 {% endblock %}
 {% block extra_js %}
     <script src="{{ url_for('static', filename='js/pages/settings-page.js') }}"></script>
     <script src="{{ url_for('static', filename='js/pages/settings-fields-page.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/pages/settings-org-page.js') }}"></script>
 {% endblock %}
