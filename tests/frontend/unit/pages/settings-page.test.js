@@ -419,7 +419,7 @@ describe("saveSetting", () => {
 });
 
 describe("deleteSetting", () => {
-  test("deletes after confirmation and reloads", async () => {
+  test("deactivates after confirmation and reloads", async () => {
     queueFetch([{ body: {} }, { body: [] }]);
     S.deleteSetting(3, "assets", "Paint");
     await flush();
@@ -427,7 +427,7 @@ describe("deleteSetting", () => {
     expect(call[0]).toBe("/api/v1/settings/3");
     expect(call[1].method).toBe("DELETE");
     expect(global.ToastNotification.show).toHaveBeenCalledWith(
-      "Setting deleted.",
+      "Setting deactivated.",
       "info",
     );
   });

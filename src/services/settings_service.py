@@ -4,7 +4,16 @@
 import re
 from typing import Any
 
-from .db_utils import Setting
+from .db_utils import (
+    Asset,
+    FieldDefinition,
+    FieldValue,
+    MaintenanceOrder,
+    Setting,
+    SparePart,
+    User,
+    db,
+)
 
 _MAX_VALUE_GENERATION_ATTEMPTS = 100
 
@@ -165,3 +174,53 @@ def get_settings_for_module(module):
     for s in settings:
         grouped.setdefault(s.category, []).append(s)
     return grouped
+
+
+# Maps a managed dropdown category to the built-in model column that stores the
+# chosen value, so removing an option can detect records it would orphan.
+# Categories absent here are not single-column-backed (for example ``user_role``,
+# stored via the Role association, or protected cross-module enums that cannot be
+# removed anyway) and contribute no column usage.
+_USAGE_COLUMNS = {
+    "asset_type": Asset.asset_type,
+    "cost_center": Asset.cost_center,
+    "asset_status": Asset.status,
+    "order_type": MaintenanceOrder.order_type,
+    "mo_category": MaintenanceOrder.category,
+    "mo_status": MaintenanceOrder.status,
+    "priority": MaintenanceOrder.priority,
+    "frequency": MaintenanceOrder.frequency,
+    "manufacturer": SparePart.manufacturer,
+    "part_location": SparePart.location,
+    "availability_status": User.availability_status,
+}
+
+
+def count_setting_value_usage(setting):
+    """Count records currently using a setting's value.
+
+    Sums usage across the built-in model column that stores the value (when the
+    category is column-backed) and the EAV ``FieldValue`` rows for any custom
+    field that sources its options from the same category. Used to stop a hard
+    delete from silently orphaning existing records.
+    """
+    total = 0
+
+    column = _USAGE_COLUMNS.get(setting.category)
+    if column is not None:
+        total += db.session.query(column).filter(column == setting.value).count()
+
+    # Custom select/reference fields store values in the EAV table keyed by the
+    # field's module (entity_type) + field_key. Built-in (system) fields persist
+    # to model columns instead, so they are excluded here to avoid double counts.
+    field_defs = FieldDefinition.query.filter_by(
+        setting_category=setting.category, is_system=False
+    ).all()
+    for field_def in field_defs:
+        total += FieldValue.query.filter_by(
+            entity_type=field_def.module,
+            field_key=field_def.field_key,
+            value=setting.value,
+        ).count()
+
+    return total

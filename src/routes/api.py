@@ -29,6 +29,7 @@ from src.services.field_definitions_service import (
 )
 from src.services.settings_service import (
     ALLOWED_SETTING_MODULES,
+    count_setting_value_usage,
     generate_setting_value,
     is_allowed_setting_category,
 )
@@ -801,13 +802,19 @@ def update_setting(setting_id):
 @api_bp.route("/v1/settings/<int:setting_id>", methods=["DELETE"])
 @login_required
 def delete_setting(setting_id):
-    """Delete a setting (hard delete)."""
+    """Soft-delete a setting by default; hard-delete only when asked.
+
+    Soft delete deactivates the option (``is_active=False``) so it disappears
+    from new selections while existing records keep resolving their label, which
+    avoids silently orphaning data. Pass ``?hard=true`` to permanently remove the
+    row; that is refused when records still use the value.
+    """
     setting, error = get_entity_or_404(Setting, setting_id, "Setting")
     if error:
         return error
 
     # Protected options back a fixed enum the backend branches on and must not be
-    # removed; only their label and ordering are user-editable.
+    # removed or disabled; only their label and ordering are user-editable.
     if getattr(setting, "is_protected", False):
         return (
             jsonify(
@@ -816,11 +823,37 @@ def delete_setting(setting_id):
             403,
         )
 
-    db.session.delete(setting)
+    hard_delete = request.args.get("hard", "false").lower() in ("true", "1")
+
+    if hard_delete:
+        usage = count_setting_value_usage(setting)
+        if usage:
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "This option is used by {} record(s); deactivate it "
+                            "instead of deleting to avoid orphaning them".format(usage)
+                        )
+                    }
+                ),
+                409,
+            )
+        db.session.delete(setting)
+        success, error = safe_commit()
+        if not success:
+            return error
+        return jsonify({"message": "Setting deleted"}), 200
+
+    # Default: soft delete (deactivate) so existing records keep their value.
+    setting.is_active = False
     success, error = safe_commit()
     if not success:
         return error
-    return jsonify({"message": "Setting deleted"}), 200
+    return (
+        jsonify({"message": "Setting deactivated", "setting": setting.to_dict()}),
+        200,
+    )
 
 
 # --- Field Definition Endpoints ---

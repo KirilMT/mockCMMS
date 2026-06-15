@@ -3,11 +3,12 @@
 
 import pytest
 
-from src.services.db_utils import Setting, db
+from src.services.db_utils import Asset, FieldDefinition, FieldValue, Setting, db
 from src.services.settings_service import (
     ALLOWED_SETTING_MODULES,
     FIELD_SUPPORTING_MODULES,
     SETTINGS_MODULE_DEFINITIONS,
+    count_setting_value_usage,
     generate_setting_value,
     get_settings_for_category,
     get_settings_for_module,
@@ -231,3 +232,99 @@ class TestSettingsService:
             grouped = get_settings_for_module("maintenance_orders")
             assert "priority" in grouped
             assert len(grouped["priority"]) == 1
+
+
+class TestCountSettingValueUsage:
+    """Tests for ``count_setting_value_usage`` (in-use awareness)."""
+
+    def _setting(self, category="asset_type", value="robot", module="assets"):
+        setting = Setting(
+            category=category,
+            value=value,
+            display_name=value.title(),
+            module=module,
+        )
+        db.session.add(setting)
+        db.session.commit()
+        return setting
+
+    def test_zero_when_value_unused(self, app):
+        """An option no record references reports zero usage."""
+        with app.app_context():
+            setting = self._setting()
+            assert count_setting_value_usage(setting) == 0
+
+    def test_counts_built_in_column_usage(self, app):
+        """Records storing the value in a built-in model column are counted."""
+        with app.app_context():
+            setting = self._setting()
+            db.session.add_all(
+                [
+                    Asset(name="A1", asset_code="A-1", asset_type="robot"),
+                    Asset(name="A2", asset_code="A-2", asset_type="robot"),
+                    Asset(name="A3", asset_code="A-3", asset_type="line"),
+                ]
+            )
+            db.session.commit()
+
+            assert count_setting_value_usage(setting) == 2
+
+    def test_counts_custom_field_eav_usage(self, app):
+        """Custom-field values stored in the EAV table are counted."""
+        with app.app_context():
+            setting = self._setting(category="assets__region", value="north")
+            db.session.add(
+                FieldDefinition(
+                    module="assets",
+                    field_key="region",
+                    label="Region",
+                    field_type="select",
+                    setting_category="assets__region",
+                    is_system=False,
+                )
+            )
+            db.session.add_all(
+                [
+                    FieldValue(
+                        entity_type="assets",
+                        entity_id=1,
+                        field_key="region",
+                        value="north",
+                    ),
+                    FieldValue(
+                        entity_type="assets",
+                        entity_id=2,
+                        field_key="region",
+                        value="south",
+                    ),
+                ]
+            )
+            db.session.commit()
+
+            assert count_setting_value_usage(setting) == 1
+
+    def test_ignores_system_field_definitions(self, app):
+        """System field definitions never contribute EAV usage."""
+        with app.app_context():
+            setting = self._setting()
+            db.session.add(
+                FieldDefinition(
+                    module="assets",
+                    field_key="asset_type",
+                    label="Type",
+                    field_type="select",
+                    setting_category="asset_type",
+                    is_system=True,
+                )
+            )
+            db.session.add(
+                FieldValue(
+                    entity_type="assets",
+                    entity_id=1,
+                    field_key="asset_type",
+                    value="robot",
+                )
+            )
+            db.session.commit()
+
+            assert count_setting_value_usage(setting) == 0

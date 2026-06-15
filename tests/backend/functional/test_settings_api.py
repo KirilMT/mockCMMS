@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from src.services.db_utils import Setting, db
+from src.services.db_utils import Asset, Setting, db
 
 
 class TestGetSettings:
@@ -279,15 +279,47 @@ class TestUpdateSetting:
 class TestDeleteSetting:
     """Tests for DELETE /api/v1/settings/<id>."""
 
-    def test_delete_setting(self, client, app, logged_in_user, sample_setting):
-        """Test deleting a setting."""
+    def test_delete_setting_soft_deletes_by_default(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """A plain DELETE deactivates the option and preserves the row."""
         with app.app_context():
             setting_id = sample_setting.id
             response = client.delete(f"/api/v1/settings/{setting_id}")
             assert response.status_code == 200
+            assert response.get_json()["message"] == "Setting deactivated"
 
-            deleted = db.session.get(Setting, setting_id)
-            assert deleted is None
+            preserved = db.session.get(Setting, setting_id)
+            assert preserved is not None
+            assert preserved.is_active is False
+
+    def test_hard_delete_removes_unused_setting(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """``?hard=true`` permanently removes an option that is not in use."""
+        with app.app_context():
+            setting_id = sample_setting.id
+            response = client.delete(f"/api/v1/settings/{setting_id}?hard=true")
+            assert response.status_code == 200
+            assert response.get_json()["message"] == "Setting deleted"
+            assert db.session.get(Setting, setting_id) is None
+
+    def test_hard_delete_blocked_when_value_in_use(
+        self, client, app, logged_in_user, sample_setting
+    ):
+        """``?hard=true`` is refused (409) while records still use the value."""
+        with app.app_context():
+            setting_id = sample_setting.id
+            # sample_setting is asset_type="robot"; create an Asset that uses it.
+            db.session.add(
+                Asset(name="Bot", asset_code="BOT-1", asset_type=sample_setting.value)
+            )
+            db.session.commit()
+
+            response = client.delete(f"/api/v1/settings/{setting_id}?hard=true")
+            assert response.status_code == 409
+            assert "used by" in response.get_json()["error"]
+            assert db.session.get(Setting, setting_id) is not None
 
     def test_delete_nonexistent_setting(self, client, app, logged_in_user):
         """Test deleting a nonexistent setting."""

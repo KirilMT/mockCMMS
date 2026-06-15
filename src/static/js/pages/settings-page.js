@@ -334,9 +334,10 @@ function saveSetting() {
 
 function deleteSetting(id, module, label) {
   var message =
-    'Delete the value "' +
+    'Deactivate the value "' +
     label +
-    '"? Existing records that already use it keep their stored value.';
+    '"? It will be hidden from new selections; existing records keep it, and ' +
+    "you can re-enable it later from Edit.";
   showDeleteConfirm(null, message, function () {
     fetch(API_BASE + "/" + id, {
       method: "DELETE",
@@ -345,7 +346,7 @@ function deleteSetting(id, module, label) {
       .then(function (response) {
         if (response.ok) {
           _reloadModule(module);
-          showToast("info", "Setting deleted.");
+          showToast("info", "Setting deactivated.");
           return;
         }
         return response.json().then(function (err) {
